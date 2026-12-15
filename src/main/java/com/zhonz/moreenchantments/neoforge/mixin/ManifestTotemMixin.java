@@ -31,7 +31,10 @@ public abstract class ManifestTotemMixin {
             zhonz$manifestTriggered = false;
             return;
         }
-        zhonz$manifestTriggered = ManifestHelper.holdsManifest(self);
+        // 原版按主手、副手依次找图腾。副手显圣不能让主手普通图腾获得效果。
+        var main = self.getMainHandItem();
+        zhonz$manifestTriggered = ManifestHelper.hasManifest(main.is(net.minecraft.world.item.Items.TOTEM_OF_UNDYING)
+                ? main : self.getOffhandItem());
     }
 
     @Inject(method = "checkTotemDeathProtection", at = @At("RETURN"))

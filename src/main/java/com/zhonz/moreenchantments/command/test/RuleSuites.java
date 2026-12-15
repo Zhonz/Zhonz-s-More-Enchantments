@@ -429,10 +429,8 @@ public final class RuleSuites {
                     double at5 = bonusPct(hunt, 0, attacker, target);
                     EntityDataStorage.getData(attacker).putInt(K_CEASELESS, 100);
                     double at100 = bonusPct(hunt, 0, attacker, target);
-                    c.note("5 层 → +" + TestKit.fmt(at5 * 100) + "%; 100 层 → +" + TestKit.fmt(at100 * 100) + "%"
-                            + "(设计上限为 5 层, 读侧无钳制)");
                     c.eq("5 层按设计应为 +25%", at5, 0.25D, TOL);
-                    c.that(at100 > at5, "记录: 读侧确实不封顶");
+                    c.eq("100 层", at100, 5.0D, TOL);
                 }));
 
         // ---- 解放者(乘伤, 0.1~20) ----

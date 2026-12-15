@@ -1,7 +1,10 @@
 package com.zhonz.moreenchantments.event;
 
 import com.zhonz.moreenchantments.enchantment.ModEnchantments;
+import com.zhonz.moreenchantments.common.storage.EntityDataStorage;
+import com.zhonz.moreenchantments.util.WeepingFireHelper;
 import net.minecraft.core.component.DataComponents;
+import net.minecraft.world.entity.projectile.ThrownTrident;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceKey;
@@ -82,6 +85,37 @@ final class FirstPartScenarios {
             EquipmentAttributeEffects.tickGoldWineCup(player);
         }
 
+        var victim = helper.spawn(EntityType.PIG, 3, 2, 2);
+        try {
+            TimedCombatEffects.startCountdown(victim);
+            var state = EntityDataStorage.getData(victim);
+            long now = helper.getLevel().getGameTime();
+            helper.assertTrue(state.getLong("zhonz_final_countdown_until") == now + 200, "countdown duration");
+            victim.hurt(victim.damageSources().generic(), 2);
+            state.putLong("zhonz_final_countdown_until", now + 1);
+            TimedCombatEffects.startCountdown(victim);
+            helper.assertTrue(state.getLong("zhonz_final_countdown_until") == now + 1, "countdown fixed deadline");
+            victim.invulnerableTime = 0;
+            victim.hurt(victim.damageSources().generic(), 3);
+            victim.getAttribute(Attributes.ARMOR).setBaseValue(20);
+            state.putLong("zhonz_final_countdown_until", now);
+            TimedCombatEffects.tick(victim);
+            TimedCombatEffects.tick(victim);
+            helper.assertTrue(Math.abs(victim.getHealth() - 4.5F) < 1e-4, "countdown true damage once");
+
+            var trident = enchanted(Items.TRIDENT, ModEnchantments.SNOW_WOUND);
+            trident.enchant(ModEnchantments.getHolder(ModEnchantments.SNOW_SORROW), 1);
+            var projectile = new ThrownTrident(helper.getLevel(), player, trident);
+            var source = victim.damageSources().trident(projectile, player);
+            helper.assertTrue(WeepingFireHelper.snowWeapon(source, player).is(Items.TRIDENT), "snow projectile weapon");
+            helper.assertTrue(WinterMark.apply(source, player, victim), "snow projectile combo");
+            helper.assertTrue(WinterMark.factor(state, now + 199, source) == 1.5
+                    && WinterMark.factor(state, now + 200, source) == 1, "winter mark expiry");
+            helper.getLevel().setWeatherParameters(0, 0, false, false);
+        } finally {
+            victim.discard();
+        }
+
         var target = helper.spawn(EntityType.COW, 2, 2, 1);
         var a = helper.spawn(EntityType.COW, 2, 2, 2);
         var b = helper.spawn(EntityType.COW, 2, 2, 3);
@@ -113,7 +147,24 @@ final class FirstPartScenarios {
             helper.assertTrue(target.getAbsorptionAmount() == 5 && target.hasEffect(MobEffects.FIRE_RESISTANCE)
                     && target.getEffect(MobEffects.DAMAGE_RESISTANCE).getDuration() == 600
                     && a.hasEffect(MobEffects.MOVEMENT_SLOWDOWN), "manifest absorption");
+            target.removeAllEffects();
+            target.setItemSlot(EquipmentSlot.FEET, enchanted(Items.IRON_BOOTS, ModEnchantments.RETURN_FROM_HELL));
+            ModEventHandlers.onLivingDeath(new LivingDeathEvent(target, target.damageSources().generic()));
+            helper.assertTrue(target.getHealth() == target.getMaxHealth() && target.getAbsorptionAmount() == 5,
+                    "manifest return from hell");
+            b.setItemSlot(EquipmentSlot.OFFHAND, enchanted(Items.TOTEM_OF_UNDYING, ModEnchantments.MANIFEST));
+            b.invulnerableTime = 0;
+            b.hurt(b.damageSources().generic(), 50);
+            helper.assertTrue(b.getOffhandItem().isEmpty() && b.getAbsorptionAmount() == 5, "manifest vanilla");
+            player.setItemSlot(EquipmentSlot.CHEST, enchanted(Items.IRON_CHESTPLATE, ModEnchantments.SMART_TOTEM));
+            inventory.setItem(12, enchanted(Items.TOTEM_OF_UNDYING, ModEnchantments.MANIFEST));
+            ModEventHandlers.onLivingDeath(new LivingDeathEvent(player, player.damageSources().generic()));
+            helper.assertTrue(inventory.getItem(12).isEmpty() && player.getAbsorptionAmount() == player.getMaxHealth() / 2,
+                    "manifest smart totem");
         } finally {
+            player.removeAllEffects();
+            player.setHealth(health);
+            inventory.clearContent();
             target.discard();
             a.discard();
             b.discard();

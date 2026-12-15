@@ -111,10 +111,8 @@ public class ModEventHandlers {
     // 48. 耐心
     private static final String KEY_PATIENCE_HOLD_TICKS = "zhonz_patience_hold_ticks";
     private static final String KEY_PATIENCE_READY = "zhonz_patience_ready";
-    // 49. 不停狩
     // 53. 加速的未来
     private static final String KEY_ACCELERATED_LAST_DODGE = "zhonz_accelerated_last_dodge";
-    // 56. 惨白的午夜
 
     // ===== 新附魔(73-89)数据键 =====
     private static final String KEY_KEEN_STACKS = "zhonz_keen_stacks";
@@ -189,11 +187,19 @@ public class ModEventHandlers {
         return result;
     }
 
+    private static boolean wearsFishball(LivingEntity entity) {
+        return getSlotEnchantmentLevel(entity, ModEnchantments.FISHBALL, EquipmentSlot.CHEST) > 0
+                || (entity.getMainHandItem().is(Items.SHIELD)
+                    && getMainHandEnchantmentLevel(entity, ModEnchantments.FISHBALL) > 0)
+                || (entity.getOffhandItem().is(Items.SHIELD)
+                    && getSlotEnchantmentLevel(entity, ModEnchantments.FISHBALL, EquipmentSlot.OFFHAND) > 0);
+    }
+
     private static List<LivingEntity> getNearbySameTypeWithFishball(LivingEntity center, double radius) {
         List<LivingEntity> sameType = getNearbySameType(center, radius);
         List<LivingEntity> result = new ArrayList<>();
         for (LivingEntity living : sameType) {
-            if (getEnchantmentLevel(living, ModEnchantments.FISHBALL) > 0) {
+            if (wearsFishball(living)) {
                 result.add(living);
             }
         }
@@ -242,7 +248,7 @@ public class ModEventHandlers {
         LivingEntity defender = event.getEntity();
         if (defender.level().isClientSide()) return;
 
-        if (event.isCanceled()) return;
+        if (event.isCanceled() || isCountdown(event.getSource())) return;
 
         DamageSource source = event.getSource();
         Entity attackerEntity = source.getEntity();
@@ -436,10 +442,11 @@ public class ModEventHandlers {
         DamageSettlement.refreshIncoming(defender, IncomingDamageRules.equipment(LEVELS, defender));
         amount = DamageSettlement.incoming(defender, amount, IncomingDamageRules.onHit(LEVELS, defender, source));
 
+        amount += shell;
         if (LOGGER.isDebugEnabled()) {
             LOGGER.debug("[DamageEvent] Final amount={} (original={})", amount, event.getOriginalDamage());
         }
-        event.setNewDamage(amount + shell);
+        event.setNewDamage(amount);
 
         // --- 36. 舍吾皮肉 → 37. 断汝筋骨: switch enchantment after being hit ---
         tryFleshToBoneBreak(defender);
@@ -788,7 +795,7 @@ public class ModEventHandlers {
     }
 
     private static boolean transferFishball(LivingEntity defender, DamageSource source, float amount) {
-        if (amount <= 0 || getEnchantmentLevel(defender, ModEnchantments.FISHBALL) > 0) return false;
+        if (amount <= 0 || wearsFishball(defender)) return false;
         var wearers = getNearbySameTypeWithFishball(defender, 10);
         if (wearers.isEmpty()) return false;
         float share = amount / wearers.size();
@@ -1149,22 +1156,17 @@ public class ModEventHandlers {
         }
     }
 
-    // --- 71. 光环: 头盔, 有光照发光, 睡觉反胃, 夜晚跳过耗时翻倍 ---
-    private static void tickHalo(Player player, int tickCount) {
+    // --- 71. 光环: 头盔, 客户端照明见 HaloLight，佩戴者睡觉反胃、入睡时间翻倍 ---
+    private static void tickHalo(Player player) {
         boolean hasHalo = getSlotEnchantmentLevel(player, ModEnchantments.HALO, EquipmentSlot.HEAD) > 0;
         // 维护连续入睡自计时(与 HaloSleepMixin 共享同一持久键)
         CompoundTag pd = player.getPersistentData();
         int slept = pd.getInt("zhonz_halo_sleep_ticks");
-        if (player.isSleeping()) {
-            if (hasHalo) {
-                pd.putInt("zhonz_halo_sleep_ticks", Math.min(slept + 1, 200));
-            }
-        } else if (slept != 0) {
-            pd.putInt("zhonz_halo_sleep_ticks", 0);
-        }
-        if (!hasHalo) return;
-        if (player.isSleeping()) {
+        if (hasHalo && player.isSleeping()) {
+            pd.putInt("zhonz_halo_sleep_ticks", Math.min(slept + 1, 200));
             player.addEffect(new MobEffectInstance(MobEffects.CONFUSION, 60, 0, false, false));
+        } else if (slept != 0) {
+            pd.remove("zhonz_halo_sleep_ticks");
         }
     }
 
@@ -1563,7 +1565,7 @@ public class ModEventHandlers {
         if (live) {
             tickAutoMerge(player, tickCount);
             tickFlowerBed(player, tickCount);
-            tickHalo(player, tickCount);
+            tickHalo(player);
         }
         EquipmentAttributeEffects.tickGoldWineCup(player);
         if (live) tickBoneBreakRevert(player, data);

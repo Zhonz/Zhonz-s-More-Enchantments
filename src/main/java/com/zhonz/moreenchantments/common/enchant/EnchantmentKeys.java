@@ -6,6 +6,9 @@ import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.enchantment.Enchantment;
 
+import java.util.HashMap;
+import java.util.Map;
+
 /**
  * 附魔 ResourceKey 常量(平台无关, stage2 下沉)。
  * 1.21 附魔为数据驱动: 只需 ResourceKey 引用; runtime Holder 解析
@@ -14,101 +17,115 @@ import net.minecraft.world.item.enchantment.Enchantment;
  */
 public class EnchantmentKeys {
 
+    // 只在本类初始化时登记固定键。Holder 属于当前服务器的注册表，不能跨重载缓存。
+    private static final Map<String, ResourceKey<Enchantment>> BY_ID = new HashMap<>();
+
+    private static ResourceKey<Enchantment> define(String id) {
+        ResourceKey<Enchantment> key = key(id);
+        if (BY_ID.putIfAbsent(id, key) != null) throw new IllegalStateException("Duplicate enchantment: " + id);
+        return key;
+    }
+
+    public static ResourceKey<Enchantment> byId(String id) {
+        ResourceKey<Enchantment> known = BY_ID.get(id);
+        return known != null ? known : key(id);
+    }
+
     protected static ResourceKey<Enchantment> key(String name) {
         return ResourceKey.create(Registries.ENCHANTMENT,
                 ResourceLocation.fromNamespaceAndPath(CommonConstants.MODID, name));
     }
 
     // ===== Enchantment Resource Keys (由 ModEnchantments 键块下沉) =====
-    public static final ResourceKey<Enchantment> FINALE = key("finale");
-    public static final ResourceKey<Enchantment> SCAVENGER = key("scavenger");
-    public static final ResourceKey<Enchantment> HARVEST = key("harvest");
-    public static final ResourceKey<Enchantment> SANCTION = key("sanction");
-    public static final ResourceKey<Enchantment> DEEP_SEAS_GRACE = key("deep_seas_grace");
-    public static final ResourceKey<Enchantment> GEM_UMBRELLA = key("gem_umbrella");
-    public static final ResourceKey<Enchantment> CHARGER = key("charger");
-    public static final ResourceKey<Enchantment> FISHBALL = key("fishball");
-    public static final ResourceKey<Enchantment> LIBERATOR = key("liberator");
-    public static final ResourceKey<Enchantment> SUPREME_ART = key("supreme_art");
-    public static final ResourceKey<Enchantment> MY_SEA_DOMAIN = key("my_sea_domain");
-    public static final ResourceKey<Enchantment> AREA_STRIKE = key("area_strike");
-    public static final ResourceKey<Enchantment> TOUGHNESS = key("toughness");
-    public static final ResourceKey<Enchantment> SELF_DOUBT = key("self_doubt");
-    public static final ResourceKey<Enchantment> THE_PURE = key("the_pure");
-    public static final ResourceKey<Enchantment> BLOOD_WEEP = key("blood_weep");
-    public static final ResourceKey<Enchantment> GRIEVOUS_WOUND = key("grievous_wound");
-    public static final ResourceKey<Enchantment> SHELL_STRIP = key("shell_strip");
-    public static final ResourceKey<Enchantment> ARMY_BREAKER = key("army_breaker");
-    public static final ResourceKey<Enchantment> CRIMSON_HELLFIRE = key("crimson_hellfire");
-    public static final ResourceKey<Enchantment> EMERGENCY_RESCUE = key("emergency_rescue");
-    public static final ResourceKey<Enchantment> SUPPRESSION = key("suppression");
-    public static final ResourceKey<Enchantment> PROPHETS_CALL = key("prophets_call");
-    public static final ResourceKey<Enchantment> RETURN_FROM_HELL = key("return_from_hell");
-    public static final ResourceKey<Enchantment> EXPLOSIVE_DAWN = key("explosive_dawn");
-    public static final ResourceKey<Enchantment> FOOLS_MASK = key("fools_mask");
-    public static final ResourceKey<Enchantment> HANG = key("hang");
-    public static final ResourceKey<Enchantment> DIVINE_CURSE = key("divine_curse");
-    public static final ResourceKey<Enchantment> FLEETING_GRACE = key("fleeting_grace");
-    public static final ResourceKey<Enchantment> DIVINE_PROTECTION = key("divine_protection");
-    public static final ResourceKey<Enchantment> FLIPPING_COIN = key("flipping_coin");
-    public static final ResourceKey<Enchantment> MUST_OPEN_PATH = key("must_open_path");
-    public static final ResourceKey<Enchantment> INCOMPLETE_FOREKNOWLEDGE_EYE = key("incomplete_foreknowledge_eye");
-    public static final ResourceKey<Enchantment> BLOOD_PATH = key("blood_path");
-    public static final ResourceKey<Enchantment> SMART_TOTEM = key("smart_totem");
-    public static final ResourceKey<Enchantment> FLESH_SACRIFICE = key("flesh_sacrifice");
-    public static final ResourceKey<Enchantment> BONE_BREAK = key("bone_break");
-    public static final ResourceKey<Enchantment> FINAL_COUNTDOWN = key("final_countdown");
-    public static final ResourceKey<Enchantment> ERASE_ME_ERASE_YOU = key("erase_me_erase_you");
-    public static final ResourceKey<Enchantment> FLEET_FOOTSTEPS = key("fleet_footsteps");
-    public static final ResourceKey<Enchantment> RHYTHM = key("rhythm");
-    public static final ResourceKey<Enchantment> LONELY_NOON = key("lonely_noon");
-    public static final ResourceKey<Enchantment> BURNING_DUSK = key("burning_dusk");
-    public static final ResourceKey<Enchantment> WEEPING_CHILD = key("weeping_child");
-    public static final ResourceKey<Enchantment> APEX = key("apex");
-    public static final ResourceKey<Enchantment> CORNERED_BEAST = key("cornered_beast");
-    public static final ResourceKey<Enchantment> VIOLENT_PULSE = key("violent_pulse");
-    public static final ResourceKey<Enchantment> PATIENCE = key("patience");
-    public static final ResourceKey<Enchantment> CEASELESS_HUNT = key("ceaseless_hunt");
-    public static final ResourceKey<Enchantment> NEW_SUN = key("new_sun");
-    public static final ResourceKey<Enchantment> SELF_BOUND = key("self_bound");
-    public static final ResourceKey<Enchantment> RAPID_ASCENT = key("rapid_ascent");
-    public static final ResourceKey<Enchantment> ACCELERATED_FUTURE = key("accelerated_future");
-    public static final ResourceKey<Enchantment> HALT = key("halt");
-    public static final ResourceKey<Enchantment> MANIFEST = key("manifest");
-    public static final ResourceKey<Enchantment> PALE_MIDNIGHT = key("pale_midnight");
-    public static final ResourceKey<Enchantment> SORROWFUL_RED = key("sorrowful_red");
-    public static final ResourceKey<Enchantment> PRIMAL_SUFFERING = key("primal_suffering");
-    public static final ResourceKey<Enchantment> ETERNAL_RETURN = key("eternal_return");
-    public static final ResourceKey<Enchantment> LUXURIOUS_HOPE = key("luxurious_hope");
-    public static final ResourceKey<Enchantment> PHOTOPHILE = key("photophile");
-    public static final ResourceKey<Enchantment> PHOTOPHOBE = key("photophobe");
-    public static final ResourceKey<Enchantment> ETIQUETTE = key("etiquette");
-    public static final ResourceKey<Enchantment> PERFUNCTORY = key("perfunctory");
-    public static final ResourceKey<Enchantment> SILENCE_IN_DEPTHS = key("silence_in_depths");
-    public static final ResourceKey<Enchantment> FRENZIED_BITE = key("frenzied_bite");
-    public static final ResourceKey<Enchantment> SILENCED_HEAVENFALL = key("silenced_heavenfall");
-    public static final ResourceKey<Enchantment> AUTO_MERGE = key("auto_merge");
-    public static final ResourceKey<Enchantment> FARMER_OVERSEER = key("farmer_overseer");
-    public static final ResourceKey<Enchantment> FLOWER_BED = key("flower_bed");
-    public static final ResourceKey<Enchantment> HALO = key("halo");
-    public static final ResourceKey<Enchantment> GOLD_WINE_CUP = key("gold_wine_cup");
-    public static final ResourceKey<Enchantment> SNOW_WOUND = key("snow_wound");
-    public static final ResourceKey<Enchantment> SNOW_SORROW = key("snow_sorrow");
-    public static final ResourceKey<Enchantment> UNYIELDING_FATE = key("unyielding_fate");
-    public static final ResourceKey<Enchantment> TITAN = key("titan");
-    public static final ResourceKey<Enchantment> KEEN_WILL = key("keen_will");
-    public static final ResourceKey<Enchantment> SHARPEN = key("sharpen");
-    public static final ResourceKey<Enchantment> HYPERTHYMESIA = key("hyperthymesia");
-    public static final ResourceKey<Enchantment> ETERNAL_STANDING = key("eternal_standing");
-    public static final ResourceKey<Enchantment> CITY_SHIELD = key("city_shield");
-    public static final ResourceKey<Enchantment> EYE_LAMP = key("eye_lamp");
-    public static final ResourceKey<Enchantment> SOLEMN_MOURNING = key("solemn_mourning");
-    public static final ResourceKey<Enchantment> SHATTER = key("shatter");
-    public static final ResourceKey<Enchantment> SOJOURNER = key("sojourner");
-    public static final ResourceKey<Enchantment> WAYFARER = key("wayfarer");
-    public static final ResourceKey<Enchantment> THIRTY_MILLION_TURNS = key("thirty_million_turns");
-    public static final ResourceKey<Enchantment> HEAVEN_CHAIN = key("heaven_chain");
-    public static final ResourceKey<Enchantment> MERCY_EQUAL = key("mercy_equal");
-    public static final ResourceKey<Enchantment> FERVENT_SINCERE_HOPE = key("fervent_sincere_hope");
-    public static final ResourceKey<Enchantment> SELFISH_CLEAR_SKY = key("selfish_clear_sky");
+    public static final ResourceKey<Enchantment> FINALE = define(EnchantIds.FINALE);
+    public static final ResourceKey<Enchantment> SCAVENGER = define(EnchantIds.SCAVENGER);
+    public static final ResourceKey<Enchantment> HARVEST = define(EnchantIds.HARVEST);
+    public static final ResourceKey<Enchantment> SANCTION = define(EnchantIds.SANCTION);
+    public static final ResourceKey<Enchantment> DEEP_SEAS_GRACE = define(EnchantIds.DEEP_SEAS_GRACE);
+    public static final ResourceKey<Enchantment> GEM_UMBRELLA = define(EnchantIds.GEM_UMBRELLA);
+    public static final ResourceKey<Enchantment> CHARGER = define(EnchantIds.CHARGER);
+    public static final ResourceKey<Enchantment> FISHBALL = define(EnchantIds.FISHBALL);
+    public static final ResourceKey<Enchantment> LIBERATOR = define(EnchantIds.LIBERATOR);
+    public static final ResourceKey<Enchantment> SUPREME_ART = define(EnchantIds.SUPREME_ART);
+    public static final ResourceKey<Enchantment> MY_SEA_DOMAIN = define(EnchantIds.MY_SEA_DOMAIN);
+    public static final ResourceKey<Enchantment> AREA_STRIKE = define(EnchantIds.AREA_STRIKE);
+    public static final ResourceKey<Enchantment> TOUGHNESS = define(EnchantIds.TOUGHNESS);
+    public static final ResourceKey<Enchantment> SELF_DOUBT = define(EnchantIds.SELF_DOUBT);
+    public static final ResourceKey<Enchantment> THE_PURE = define(EnchantIds.THE_PURE);
+    public static final ResourceKey<Enchantment> BLOOD_WEEP = define(EnchantIds.BLOOD_WEEP);
+    public static final ResourceKey<Enchantment> GRIEVOUS_WOUND = define(EnchantIds.GRIEVOUS_WOUND);
+    public static final ResourceKey<Enchantment> SHELL_STRIP = define(EnchantIds.SHELL_STRIP);
+    public static final ResourceKey<Enchantment> ARMY_BREAKER = define(EnchantIds.ARMY_BREAKER);
+    public static final ResourceKey<Enchantment> CRIMSON_HELLFIRE = define(EnchantIds.CRIMSON_HELLFIRE);
+    public static final ResourceKey<Enchantment> EMERGENCY_RESCUE = define(EnchantIds.EMERGENCY_RESCUE);
+    public static final ResourceKey<Enchantment> SUPPRESSION = define(EnchantIds.SUPPRESSION);
+    public static final ResourceKey<Enchantment> PROPHETS_CALL = define(EnchantIds.PROPHETS_CALL);
+    public static final ResourceKey<Enchantment> RETURN_FROM_HELL = define(EnchantIds.RETURN_FROM_HELL);
+    public static final ResourceKey<Enchantment> EXPLOSIVE_DAWN = define(EnchantIds.EXPLOSIVE_DAWN);
+    public static final ResourceKey<Enchantment> FOOLS_MASK = define(EnchantIds.FOOLS_MASK);
+    public static final ResourceKey<Enchantment> HANG = define(EnchantIds.HANG);
+    public static final ResourceKey<Enchantment> DIVINE_CURSE = define(EnchantIds.DIVINE_CURSE);
+    public static final ResourceKey<Enchantment> FLEETING_GRACE = define(EnchantIds.FLEETING_GRACE);
+    public static final ResourceKey<Enchantment> DIVINE_PROTECTION = define(EnchantIds.DIVINE_PROTECTION);
+    public static final ResourceKey<Enchantment> FLIPPING_COIN = define(EnchantIds.FLIPPING_COIN);
+    public static final ResourceKey<Enchantment> MUST_OPEN_PATH = define(EnchantIds.MUST_OPEN_PATH);
+    public static final ResourceKey<Enchantment> INCOMPLETE_FOREKNOWLEDGE_EYE = define(EnchantIds.INCOMPLETE_FOREKNOWLEDGE_EYE);
+    public static final ResourceKey<Enchantment> BLOOD_PATH = define(EnchantIds.BLOOD_PATH);
+    public static final ResourceKey<Enchantment> SMART_TOTEM = define(EnchantIds.SMART_TOTEM);
+    public static final ResourceKey<Enchantment> FLESH_SACRIFICE = define(EnchantIds.FLESH_SACRIFICE);
+    public static final ResourceKey<Enchantment> BONE_BREAK = define(EnchantIds.BONE_BREAK);
+    public static final ResourceKey<Enchantment> FINAL_COUNTDOWN = define(EnchantIds.FINAL_COUNTDOWN);
+    public static final ResourceKey<Enchantment> ERASE_ME_ERASE_YOU = define(EnchantIds.ERASE_ME_ERASE_YOU);
+    public static final ResourceKey<Enchantment> FLEET_FOOTSTEPS = define(EnchantIds.FLEET_FOOTSTEPS);
+    public static final ResourceKey<Enchantment> RHYTHM = define(EnchantIds.RHYTHM);
+    public static final ResourceKey<Enchantment> LONELY_NOON = define(EnchantIds.LONELY_NOON);
+    public static final ResourceKey<Enchantment> BURNING_DUSK = define(EnchantIds.BURNING_DUSK);
+    public static final ResourceKey<Enchantment> WEEPING_CHILD = define(EnchantIds.WEEPING_CHILD);
+    public static final ResourceKey<Enchantment> APEX = define(EnchantIds.APEX);
+    public static final ResourceKey<Enchantment> CORNERED_BEAST = define(EnchantIds.CORNERED_BEAST);
+    public static final ResourceKey<Enchantment> VIOLENT_PULSE = define(EnchantIds.VIOLENT_PULSE);
+    public static final ResourceKey<Enchantment> PATIENCE = define(EnchantIds.PATIENCE);
+    public static final ResourceKey<Enchantment> CEASELESS_HUNT = define(EnchantIds.CEASELESS_HUNT);
+    public static final ResourceKey<Enchantment> NEW_SUN = define(EnchantIds.NEW_SUN);
+    public static final ResourceKey<Enchantment> SELF_BOUND = define(EnchantIds.SELF_BOUND);
+    public static final ResourceKey<Enchantment> RAPID_ASCENT = define(EnchantIds.RAPID_ASCENT);
+    public static final ResourceKey<Enchantment> ACCELERATED_FUTURE = define(EnchantIds.ACCELERATED_FUTURE);
+    public static final ResourceKey<Enchantment> HALT = define(EnchantIds.HALT);
+    public static final ResourceKey<Enchantment> MANIFEST = define(EnchantIds.MANIFEST);
+    public static final ResourceKey<Enchantment> PALE_MIDNIGHT = define(EnchantIds.PALE_MIDNIGHT);
+    public static final ResourceKey<Enchantment> SORROWFUL_RED = define(EnchantIds.SORROWFUL_RED);
+    public static final ResourceKey<Enchantment> PRIMAL_SUFFERING = define(EnchantIds.PRIMAL_SUFFERING);
+    public static final ResourceKey<Enchantment> ETERNAL_RETURN = define(EnchantIds.ETERNAL_RETURN);
+    public static final ResourceKey<Enchantment> LUXURIOUS_HOPE = define(EnchantIds.LUXURIOUS_HOPE);
+    public static final ResourceKey<Enchantment> PHOTOPHILE = define(EnchantIds.PHOTOPHILE);
+    public static final ResourceKey<Enchantment> PHOTOPHOBE = define(EnchantIds.PHOTOPHOBE);
+    public static final ResourceKey<Enchantment> ETIQUETTE = define(EnchantIds.ETIQUETTE);
+    public static final ResourceKey<Enchantment> PERFUNCTORY = define(EnchantIds.PERFUNCTORY);
+    public static final ResourceKey<Enchantment> SILENCE_IN_DEPTHS = define(EnchantIds.SILENCE_IN_DEPTHS);
+    public static final ResourceKey<Enchantment> FRENZIED_BITE = define(EnchantIds.FRENZIED_BITE);
+    public static final ResourceKey<Enchantment> SILENCED_HEAVENFALL = define(EnchantIds.SILENCED_HEAVENFALL);
+    public static final ResourceKey<Enchantment> AUTO_MERGE = define(EnchantIds.AUTO_MERGE);
+    public static final ResourceKey<Enchantment> FARMER_OVERSEER = define(EnchantIds.FARMER_OVERSEER);
+    public static final ResourceKey<Enchantment> FLOWER_BED = define(EnchantIds.FLOWER_BED);
+    public static final ResourceKey<Enchantment> HALO = define(EnchantIds.HALO);
+    public static final ResourceKey<Enchantment> GOLD_WINE_CUP = define(EnchantIds.GOLD_WINE_CUP);
+    public static final ResourceKey<Enchantment> SNOW_WOUND = define(EnchantIds.SNOW_WOUND);
+    public static final ResourceKey<Enchantment> SNOW_SORROW = define(EnchantIds.SNOW_SORROW);
+    public static final ResourceKey<Enchantment> UNYIELDING_FATE = define(EnchantIds.UNYIELDING_FATE);
+    public static final ResourceKey<Enchantment> TITAN = define(EnchantIds.TITAN);
+    public static final ResourceKey<Enchantment> KEEN_WILL = define(EnchantIds.KEEN_WILL);
+    public static final ResourceKey<Enchantment> SHARPEN = define(EnchantIds.SHARPEN);
+    public static final ResourceKey<Enchantment> HYPERTHYMESIA = define(EnchantIds.HYPERTHYMESIA);
+    public static final ResourceKey<Enchantment> ETERNAL_STANDING = define(EnchantIds.ETERNAL_STANDING);
+    public static final ResourceKey<Enchantment> CITY_SHIELD = define(EnchantIds.CITY_SHIELD);
+    public static final ResourceKey<Enchantment> EYE_LAMP = define(EnchantIds.EYE_LAMP);
+    public static final ResourceKey<Enchantment> SOLEMN_MOURNING = define(EnchantIds.SOLEMN_MOURNING);
+    public static final ResourceKey<Enchantment> SHATTER = define(EnchantIds.SHATTER);
+    public static final ResourceKey<Enchantment> SOJOURNER = define(EnchantIds.SOJOURNER);
+    public static final ResourceKey<Enchantment> WAYFARER = define(EnchantIds.WAYFARER);
+    public static final ResourceKey<Enchantment> THIRTY_MILLION_TURNS = define(EnchantIds.THIRTY_MILLION_TURNS);
+    public static final ResourceKey<Enchantment> HEAVEN_CHAIN = define(EnchantIds.HEAVEN_CHAIN);
+    public static final ResourceKey<Enchantment> MERCY_EQUAL = define(EnchantIds.MERCY_EQUAL);
+    public static final ResourceKey<Enchantment> FERVENT_SINCERE_HOPE = define(EnchantIds.FERVENT_SINCERE_HOPE);
+    public static final ResourceKey<Enchantment> SELFISH_CLEAR_SKY = define(EnchantIds.SELFISH_CLEAR_SKY);
 }

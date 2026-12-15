@@ -24,6 +24,7 @@ public final class TestRegistry {
     public static List<TestKit.Suite> all(ServerLevel level) {
         List<TestKit.Suite> suites = new ArrayList<>();
         suites.addAll(MathSuites.all());
+        suites.add(DefenseSuite.suite());
         suites.addAll(MetaSuites.all(level));
         suites.addAll(RuleSuites.all(level));
         suites.addAll(DamageTypeSuites.all(level));

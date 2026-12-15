@@ -1,0 +1,36 @@
+package com.zhonz.moreenchantments.command.test;
+
+import com.zhonz.moreenchantments.event.DefenseRules;
+
+/** 同时供离线检查和 /zhonztest all 使用。 */
+public final class DefenseSuite {
+    private DefenseSuite() {}
+
+    public static TestKit.Suite suite() {
+        TestKit.Suite s = new TestKit.Suite("defense", "受击倍率边界");
+        s.add("cornered_boundary", "困兽之斗严格低于四分之一", "25% 不生效", c -> {
+            c.that(!DefenseRules.cornered(5, 20), "恰好四分之一");
+            c.that(DefenseRules.cornered(4.99F, 20), "略低于四分之一");
+        });
+        s.add("hunt_window", "不停狩连续战斗窗口", "含第 100 刻，最多五层", c -> {
+            c.eq("首次", DefenseRules.huntStacks(0, 5, 0), 1);
+            c.eq("末刻", DefenseRules.huntStacks(25, 125, 2), 3);
+            c.eq("超时", DefenseRules.huntStacks(25, 126, 4), 1);
+            c.eq("上限", DefenseRules.huntStacks(25, 26, 5), 5);
+        });
+        s.add("sea_refresh", "我的海疆刷新只延长失效时间", "从首次命中计时，刷新后能达到 60%", c -> {
+            c.that(!DefenseRules.seaExpired(10, 710, 610), "刷新后超过 400 刻仍生效");
+            c.that(DefenseRules.seaExpired(10, 710, 710), "恰好到期");
+            c.that(!DefenseRules.seaExpired(10, 0, 410), "旧存档末刻");
+            c.that(DefenseRules.seaExpired(10, 0, 411), "旧存档过期");
+        });
+        s.add("sea_ramp", "我的海疆易伤曲线", "10 秒后递增，30 秒封顶", c -> {
+            c.eq("首击", DefenseRules.seaFactor(0), 1.30, 1e-6);
+            c.eq("10 秒", DefenseRules.seaFactor(200), 1.30, 1e-6);
+            c.eq("20 秒", DefenseRules.seaFactor(400), 1.45, 1e-6);
+            c.eq("30 秒", DefenseRules.seaFactor(600), 1.60, 1e-6);
+            c.eq("封顶", DefenseRules.seaFactor(1200), 1.60, 1e-6);
+        });
+        return s;
+    }
+}

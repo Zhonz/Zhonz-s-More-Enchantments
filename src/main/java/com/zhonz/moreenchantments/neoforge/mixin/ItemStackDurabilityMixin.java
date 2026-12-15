@@ -2,26 +2,19 @@ package com.zhonz.moreenchantments.neoforge.mixin;
 
 import com.zhonz.moreenchantments.enchantment.ModEnchantments;
 import com.zhonz.moreenchantments.common.storage.EntityDataStorage;
-import net.minecraft.core.Holder;
+import com.zhonz.moreenchantments.event.TimedCombatEffects;
 import net.minecraft.nbt.CompoundTag;
-import net.minecraft.resources.ResourceLocation;
-import net.minecraft.server.TickTask;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.entity.ai.attributes.Attribute;
-import net.minecraft.world.entity.ai.attributes.AttributeModifier;
-import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
-
-import static com.zhonz.moreenchantments.ZhonzMoreEnchantments.MODID;
 
 /**
  * Mixin for ItemStack.hurtAndBreak to implement the "坚韧" (Toughness) enchantment:
@@ -33,10 +26,6 @@ import static com.zhonz.moreenchantments.ZhonzMoreEnchantments.MODID;
  */
 @Mixin(ItemStack.class)
 public class ItemStackDurabilityMixin {
-
-    private static final String SHIELD_BROKEN_TICK_KEY = "zhonz_toughness_shield_broken_tick";
-    private static final int TOUGHNESS_BONUS_DURATION_TICKS = 400;
-    private static final double TOUGHNESS_BONUS_AMOUNT = 20.0;
 
     /**
      * Modify the amount of durability damage taken and handle shield-break bonus.
@@ -52,7 +41,7 @@ public class ItemStackDurabilityMixin {
         // 因此远程服务器客户端的预测路径也会进来; 而 ModEnchantments.getHolder 依赖
         // ServerLifecycleHooks.getCurrentServer() —— 远程客户端没有服务端句柄 → NPE。
         // 耐久扣减本就由服务端裁决, 所以客户端直接放行, 不参与任何附魔判定。
-        if (entity != null && entity.level().isClientSide()) return;
+        if (entity == null || !(entity.level() instanceof ServerLevel level)) return;
 
         // 耐心: 举盾超过5秒后,下一次抵挡伤害不消耗盾牌耐久
         if (self.is(Items.SHIELD)) {
@@ -85,93 +74,23 @@ public class ItemStackDurabilityMixin {
             amount = Math.max(1, (int) Math.ceil(amount * 0.1));
         }
 
-        int toughnessLevel = self.getEnchantmentLevel(ModEnchantments.getHolder(ModEnchantments.TOUGHNESS));
-        if (toughnessLevel <= 0) {
-            // 无坚韧: 若永恒屹立已削减 amount, 必须自行落盘(否则局部变量修改被丢弃 → -80% 失效)
-            if (amount != originalAmount) {
-                self.setDamageValue(Math.min(self.getMaxDamage(), self.getDamageValue() + amount));
-                ci.cancel();
+        boolean tough = self.getEnchantmentLevel(ModEnchantments.getHolder(ModEnchantments.TOUGHNESS)) > 0;
+        if (tough) {
+            int cap = Math.max(1, (int) (self.getMaxDamage() * 49L / 100));
+            amount = Math.min(amount, cap);
+        }
+        boolean toughShield = tough && self.is(Items.SHIELD);
+        if (!toughShield && amount == originalAmount) return;
+
+        // 与原版三参数入口调用同一 NeoForge 重载。保留创造模式、耐久附魔、
+        // 物品自定义耐久逻辑及实际破损回调，且不会重入本注入点。
+        self.hurtAndBreak(amount, level, entity, item -> {
+            entity.onEquippedItemBroken(item, slot);
+            if (toughShield && TimedCombatEffects.triggerToughness(entity)) {
+                level.playSound(null, entity.getX(), entity.getY(), entity.getZ(),
+                        SoundEvents.SHIELD_BREAK, SoundSource.PLAYERS, 1.0f, 0.8f);
             }
-            return;
-        }
-
-        int maxDamage = self.getMaxDamage();
-        int currentDamage = self.getDamageValue();
-        int remainingDurability = maxDamage - currentDamage;
-
-        // 限制单次最多扣除49%总耐久
-        int maxSingleDamage = Math.max(1, maxDamage * 49 / 100);
-        if (amount > maxSingleDamage) {
-            amount = maxSingleDamage;
-        }
-
-        // 不能一次扣光剩余耐久
-        if (amount > remainingDurability) {
-            amount = remainingDurability;
-        }
-
-        // 直接修改耐久
-        int newDamage = currentDamage + amount;
-        self.setDamageValue(newDamage);
-
-        // 检查盾是否被破（耐久归零或接近归零）
-        if (self.is(Items.SHIELD) && newDamage >= maxDamage - 1) {
-            triggerShieldBreakBonus(entity);
-        }
-
+        });
         ci.cancel();
-    }
-
-    private static void triggerShieldBreakBonus(LivingEntity entity) {
-        if (entity == null || entity.level().isClientSide()) return;
-
-        CompoundTag data = EntityDataStorage.getEntityData(entity);
-        long currentTick = entity.level().getGameTime();
-        long lastTriggered = data.contains(SHIELD_BROKEN_TICK_KEY) ? data.getLong(SHIELD_BROKEN_TICK_KEY) : -1;
-
-        if (lastTriggered == currentTick) return;
-        data.putLong(SHIELD_BROKEN_TICK_KEY, currentTick);
-
-        applyToughnessBonus(entity, TOUGHNESS_BONUS_AMOUNT);
-
-        if (entity.level() instanceof ServerLevel serverLevel) {
-            serverLevel.getServer().tell(new TickTask(TOUGHNESS_BONUS_DURATION_TICKS, () -> {
-                if (entity.isAlive()) {
-                    removeToughnessBonus(entity);
-                }
-            }));
-            serverLevel.playSound(null, entity.getX(), entity.getY(), entity.getZ(),
-                    SoundEvents.SHIELD_BREAK, SoundSource.PLAYERS, 1.0f, 0.8f);
-        }
-    }
-
-    private static ResourceLocation toughnessArmorModifier(LivingEntity entity) {
-        return ResourceLocation.fromNamespaceAndPath(MODID, "toughness_armor_" + entity.getId());
-    }
-
-    private static ResourceLocation toughnessToughnessModifier(LivingEntity entity) {
-        return ResourceLocation.fromNamespaceAndPath(MODID, "toughness_tough_" + entity.getId());
-    }
-
-    private static void applyToughnessBonus(LivingEntity entity, double amount) {
-        replaceTransient(entity, Attributes.ARMOR, toughnessArmorModifier(entity), amount);
-        replaceTransient(entity, Attributes.ARMOR_TOUGHNESS, toughnessToughnessModifier(entity), amount);
-    }
-
-    private static void removeToughnessBonus(LivingEntity entity) {
-        removeIfPresent(entity, Attributes.ARMOR, toughnessArmorModifier(entity));
-        removeIfPresent(entity, Attributes.ARMOR_TOUGHNESS, toughnessToughnessModifier(entity));
-    }
-
-    private static void replaceTransient(LivingEntity entity, Holder<Attribute> attr, ResourceLocation id, double amount) {
-        var instance = entity.getAttribute(attr);
-        if (instance == null) return;
-        instance.removeModifier(id);
-        instance.addTransientModifier(new AttributeModifier(id, amount, AttributeModifier.Operation.ADD_VALUE));
-    }
-
-    private static void removeIfPresent(LivingEntity entity, Holder<Attribute> attr, ResourceLocation id) {
-        var instance = entity.getAttribute(attr);
-        if (instance != null) instance.removeModifier(id);
     }
 }

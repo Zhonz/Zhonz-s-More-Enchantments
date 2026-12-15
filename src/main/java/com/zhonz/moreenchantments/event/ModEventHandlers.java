@@ -1,17 +1,17 @@
 package com.zhonz.moreenchantments.event;
 
 import com.zhonz.moreenchantments.command.ModTestCommands;
-import com.zhonz.moreenchantments.common.damage.EnchantSetPieces;
-import com.zhonz.moreenchantments.common.enchant.EnchantIds;
+import com.zhonz.moreenchantments.common.damage.EnchantmentLevelLookup;
+import com.zhonz.moreenchantments.common.damage.EventDamageContext;
 import com.zhonz.moreenchantments.common.storage.EntityDataStorage;
+import com.zhonz.moreenchantments.enchantment.EquipmentEnchantments;
 import com.zhonz.moreenchantments.enchantment.ModEnchantments;
 import com.zhonz.moreenchantments.util.ManifestHelper;
+import com.zhonz.moreenchantments.util.WeepingFireHelper;
 import dev.shadowsoffire.apothic_attributes.api.ALObjects;
 import net.minecraft.core.Holder;
-import net.minecraft.core.Registry;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.particles.ParticleTypes;
-import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceKey;
@@ -20,7 +20,6 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.damagesource.DamageSource;
-import net.minecraft.world.damagesource.DamageType;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
@@ -60,13 +59,18 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
 
+import static com.zhonz.moreenchantments.enchantment.EquipmentEnchantments.getEnchantmentLevel;
+import static com.zhonz.moreenchantments.enchantment.EquipmentEnchantments.getMainHandEnchantmentLevel;
+import static com.zhonz.moreenchantments.enchantment.EquipmentEnchantments.getSlotEnchantmentLevel;
+import static com.zhonz.moreenchantments.event.TransientAttributes.addPercentBonus;
+import static com.zhonz.moreenchantments.event.TransientAttributes.rl;
+import static com.zhonz.moreenchantments.event.TransientAttributes.setTransient;
+
 /**
- * Central event handler for all Zhonz's More Enchantments effects.
- *
- * Each per-tick enchantment effect lives in its own private method named
- * {@code tickXxx}, called once per player tick. The damage pipeline uses
- * {@link LivingIncomingDamageEvent} for pre-armor logic and
- * {@link LivingDamageEvent.Pre} for post-armor logic.
+ * NeoForge 事件入口。玩家属性的更新顺序由 {@link #runPlayerTick} 统一安排，
+ * 常规装备效果和暴击套装分别由 {@link EquipmentAttributeEffects} 和 {@link CriticalSetEffects} 处理。
+ * 伤害事件在 {@link LivingIncomingDamageEvent} 和 {@link LivingDamageEvent.Pre} 两个阶段处理，
+ * 由 {@link DamageSettlement} 管理单次结算的临时属性。
  */
 public class ModEventHandlers {
 
@@ -85,10 +89,6 @@ public class ModEventHandlers {
     private static final String KEY_LIBERATOR_LAST_ATTACK = "zhonz_liberator_last_attack";
     private static final String KEY_FLEETING_GRACE_STORED = "zhonz_fleeting_grace_stored";
     private static final String KEY_SHELL_STRIP_RAW = "zhonz_shell_strip_raw";
-    private static final String KEY_MY_SEA_DOMAIN_START = "zhonz_my_sea_domain_start";
-    // 11. 我的海疆: 标记的失效时刻(可被重复添加刷新; 递增起点 START 不随之重置)
-    private static final String KEY_MY_SEA_DOMAIN_UNTIL = "zhonz_my_sea_domain_until";
-    private static final String KEY_GRIEVOUS_WOUND_UNTIL = "zhonz_grievous_wound_until";
     private static final String KEY_FOOLS_MASK_LUCKY = "zhonz_fools_mask_lucky";
     private static final String KEY_FOOLS_MASK_CHANGE_TICK = "zhonz_fools_mask_change_tick";
     private static final String KEY_MUST_OPEN_PATH_CD = "zhonz_must_open_path_cd";
@@ -96,61 +96,33 @@ public class ModEventHandlers {
     private static final String KEY_FLIPPING_COIN_TARGET_STACKS = "zhonz_flipping_coin_target_stacks";
     private static final String KEY_EMERGENCY_RESCUE_CD = "zhonz_emergency_rescue_cd";
     private static final String KEY_EXPLOSIVE_DAWN_RELOADING = "zhonz_explosive_dawn_reloading";
-    private static final String KEY_PROPHETS_CALL_ACTIVE = "zhonz_prophets_call_active";
-    private static final String KEY_PROPHETS_CALL_UNTIL = "zhonz_prophets_call_until";
-    private static final String KEY_SUPREME_ART_LAST_LEVEL = "zhonz_supreme_art_last_level";
-    private static final String KEY_DIVINE_CURSE_LAST_LEVEL = "zhonz_divine_curse_last_level";
     private static final String KEY_FOREKNOWLEDGE_DODGE = "zhonz_foreknowledge_dodge_prob";
     private static final String KEY_FOREKNOWLEDGE_LAST_COMBAT = "zhonz_foreknowledge_last_combat";
     private static final String KEY_FOREKNOWLEDGE_DODGE_APPLIED = "zhonz_foreknowledge_dodge_applied"; // last DODGE_CHANCE modifier value synced to Apothic
     private static final String BLOOD_PATH_TAG = "zhonz_blood_path_kills"; // NBT CompoundTag on weapon, keys = mob type IDs, values = kill counts (int)
     private static final String KEY_BONE_BREAK_SWITCH_TICK = "zhonz_bone_break_switch_tick"; // tick when flesh→bone switch happened
 
-    // 38. 终点倒计时
-    private static final String KEY_COUNTDOWN_UNTIL = "zhonz_final_countdown_until";
-    private static final String KEY_COUNTDOWN_DAMAGE = "zhonz_final_countdown_damage";
-    private static final int FINAL_COUNTDOWN_TICKS = 200; // 10 秒倒计时
     // 40. 目不能追，耳未可即
     private static final String KEY_FLEET_LAST_ATTACK = "zhonz_fleet_last_attack";
-    private static final String KEY_FLEET_FOOTSTEPS_LAST_LEVEL = "zhonz_fleet_footsteps_last_level";
     // 41. 节奏
     private static final String KEY_RHYTHM_LAST_ATTACK = "zhonz_rhythm_last_attack";
     private static final String KEY_RHYTHM_RECORDED_INTERVAL = "zhonz_rhythm_recorded_interval";
     // 41. 节奏: 攻击事件内"本次间隔命中"标志(副作用在链上判定并写入, 事件乘伤通道读取后清除)
     private static final String KEY_RHYTHM_HIT_ATTACK = "zhonz_rhythm_hit_attack";
     // 43. 燃烧的黄昏
-    private static final String KEY_BURNING_DUSK_PCT = "zhonz_burning_dusk_pct";
-    private static final String KEY_BURNING_DUSK_UNTIL = "zhonz_burning_dusk_until";
     // 48. 耐心
     private static final String KEY_PATIENCE_HOLD_TICKS = "zhonz_patience_hold_ticks";
     private static final String KEY_PATIENCE_READY = "zhonz_patience_ready";
     // 49. 不停狩
-    private static final String KEY_CEASELESS_LAST_COMBAT = "zhonz_ceaseless_last_combat";
-    private static final String KEY_CEASELESS_STACKS = "zhonz_ceaseless_stacks";
     // 53. 加速的未来
     private static final String KEY_ACCELERATED_LAST_DODGE = "zhonz_accelerated_last_dodge";
     // 56. 惨白的午夜
-    private static final String KEY_PALE_VULN_UNTIL = "zhonz_pale_midnight_vuln_until";
-
-    // ===== Attribute Modifier ResourceLocations =====
-    // MODID 引用 common(唯一来源, stage2), 供自定义伤害类型 key 使用
-    private static final String MOD_ID = com.zhonz.moreenchantments.common.CommonConstants.MODID;
-    // 哭泣之子: 自定义"哭泣之火"伤害类型(数据驱动, data/zhonz_more_enchantments/damage_type/weeping_fire.json)
-    private static final ResourceKey<DamageType> WEEPING_FIRE = ResourceKey.create(
-            Registries.DAMAGE_TYPE, ResourceLocation.fromNamespaceAndPath(MOD_ID, "weeping_fire"));
-    // 雪的伤: 自定义"冰霜"伤害类型 + 统一真实伤害类型(见 damage_type/frost.json, true_damage.json)
-    private static final ResourceKey<DamageType> FROST = ResourceKey.create(
-            Registries.DAMAGE_TYPE, ResourceLocation.fromNamespaceAndPath(MOD_ID, "frost"));
-    private static final ResourceKey<DamageType> TRUE_DAMAGE = ResourceKey.create(
-            Registries.DAMAGE_TYPE, ResourceLocation.fromNamespaceAndPath(MOD_ID, "true_damage"));
 
     // ===== 新附魔(73-89)数据键 =====
     private static final String KEY_KEEN_STACKS = "zhonz_keen_stacks";
     private static final String KEY_KEEN_LAST = "zhonz_keen_last_tick";
     private static final String KEY_SHATTER_STACKS = "zhonz_shatter_stacks";
     private static final String KEY_SHATTER_LAST = "zhonz_shatter_last_tick";
-    private static final String KEY_WINTER_MARK_UNTIL = "zhonz_winter_mark_until";
-    private static final String KEY_EYE_LAMP_MARK = "zhonz_eye_lamp_mark_until";
     private static final String KEY_MOURNING_LAST = "zhonz_mourning_last_damage";
     private static final String KEY_CHAIN_UNTIL = "zhonz_heaven_chain_until";
     private static final String KEY_CHAIN_PREV_DURATION = "zhonz_heaven_chain_prev_duration";
@@ -158,69 +130,23 @@ public class ModEventHandlers {
     private static final String KEY_CHAIN_LAST_TRIGGER = "zhonz_heaven_chain_last_trigger";
     private static final String KEY_TITAN_ELITE = "zhonz_elite"; // 泰坦: 自定义精英标记(置于实体 persistent data)
     private static final String KEY_HYPERTHYMESIA_LAST = "zhonz_hyperthymesia_last";
-    private static final String KEY_ETERNAL_STANDING = "zhonz_eternal_standing_repair"; // 每秒修复节流
-    private static final ResourceLocation SUPREME_ART_RANGE_MODIFIER = rl("supreme_art_range");
-    private static final ResourceLocation SUPREME_ART_ATTACK_SPEED_MODIFIER = rl("supreme_art_attack_speed");
-    private static final ResourceLocation DIVINE_CURSE_DAMAGE_MODIFIER = rl("divine_curse_damage");
-    private static final ResourceLocation DIVINE_CURSE_ATTACK_SPEED_MODIFIER = rl("divine_curse_attack_speed");
-    private static final ResourceLocation DIVINE_CURSE_RANGE_MODIFIER = rl("divine_curse_range");
-    private static final ResourceLocation DIVINE_CURSE_BLOCK_RANGE_MODIFIER = rl("divine_curse_block_range");
-    private static final ResourceLocation TOUGHNESS_ARMOR_MODIFIER = rl("toughness_armor");
-    private static final ResourceLocation TOUGHNESS_TOUGHNESS_MODIFIER = rl("toughness_toughness");
     private static final ResourceLocation FLIPPING_COIN_MAX_HP = rl("flipping_coin_max_hp");
     private static final ResourceLocation FLIPPING_COIN_TARGET_MAX_HP = rl("flipping_coin_target_max_hp");
     // ===== Apothic Attributes 接入用修饰符 ID =====
-    private static final ResourceLocation GRIEVOUS_WOUND_HEALING_MODIFIER = rl("grievous_wound_healing");
     private static final ResourceLocation FOREKNOWLEDGE_DODGE_MODIFIER = rl("foreknowledge_dodge");
-    private static final ResourceLocation DIVINE_CURSE_MINING_MODIFIER = rl("divine_curse_mining");
-    private static final ResourceLocation DIVINE_CURSE_DRAW_MODIFIER = rl("divine_curse_draw");
-    private static final ResourceLocation DIVINE_CURSE_COOLDOWN_MODIFIER = rl("divine_curse_cooldown");
-    private static final ResourceLocation FLEET_FOOTSTEPS_SPEED_MODIFIER = rl("fleet_footsteps_speed");
-    private static final ResourceLocation FLEET_FOOTSTEPS_STEP_MODIFIER = rl("fleet_footsteps_step");
-    // ===== 新附魔(54-72)修饰符 ID =====
-    private static final ResourceLocation LUXURIOUS_PIERCE_MODIFIER = rl("luxurious_hope_pierce");
-    private static final ResourceLocation LUXURIOUS_LUCK_MODIFIER = rl("luxurious_hope_luck");
-    private static final ResourceLocation PHOTOPHOBE_MOVE_MODIFIER = rl("photophobe_move");
-    private static final ResourceLocation PHOTOPHOBE_ATTACK_SPEED_MODIFIER = rl("photophobe_attack_speed");
-    private static final ResourceLocation ETIQUETTE_DODGE_MODIFIER = rl("etiquette_dodge");
-    private static final ResourceLocation ETIQUETTE_ATTACK_SPEED_MODIFIER = rl("etiquette_attack_speed");
-    private static final ResourceLocation PERFUNCTORY_MOVE_MODIFIER = rl("perfunctory_move");
-    private static final ResourceLocation PERFUNCTORY_ATTACK_SPEED_MODIFIER = rl("perfunctory_attack_speed");
-    private static final ResourceLocation PERFUNCTORY_MINING_MODIFIER = rl("perfunctory_mining");
-    private static final ResourceLocation PERFUNCTORY_DRAW_MODIFIER = rl("perfunctory_draw");
-    private static final ResourceLocation SILENCE_CRIT_CHANCE_MODIFIER = rl("silence_in_depths_crit");
-    private static final ResourceLocation FRENZIED_CRIT_DAMAGE_MODIFIER = rl("frenzied_bite_crit_damage");
-    private static final ResourceLocation HEAVENFALL_CRIT_DAMAGE_MODIFIER = rl("heavenfall_crit_damage");
-    /** 73. 雪的伤: 雪天冰霜伤害的暴击伤害 +50%(Apothic CRIT_DAMAGE 通道)。 */
-    private static final ResourceLocation SNOW_WOUND_CRIT_DAMAGE_MODIFIER = rl("snow_wound_crit_damage");
-    private static final ResourceLocation HEAVENFALL_DAMAGE_MODIFIER = rl("heavenfall_damage");
-    /** 91. 自私澄澈天光: 受治疗量经 HEALING_RECEIVED 吃到暴击/暴伤(套装时另加增伤)。 */
-    private static final ResourceLocation SELFISH_HEALING_MODIFIER = rl("selfish_clear_sky_healing");
-    /** 90. 热烈诚挚希望: 临时生命(黄心)时长——30 秒。 */
-    private static final int FERVENT_ABSORPTION_TICKS = 600;
     private static final ResourceLocation PRIMAL_ATTACK_SPEED_MODIFIER = rl("primal_attack_speed");
     private static final ResourceLocation PRIMAL_MOVE_MODIFIER = rl("primal_move");
     private static final ResourceLocation PRIMAL_MINING_MODIFIER = rl("primal_mining");
     private static final ResourceLocation PRIMAL_DRAW_MODIFIER = rl("primal_draw");
-    private static final ResourceLocation GOLD_WINE_CUP_ATTACK_SPEED_MODIFIER = rl("gold_wine_cup_attack_speed");
     // ===== 新附魔(45-53)修饰符 ID =====
-    private static final ResourceLocation APEX_DODGE_MODIFIER = rl("apex_dodge");
-    private static final ResourceLocation APEX_DAMAGE_MODIFIER = rl("apex_damage");
-    private static final ResourceLocation APEX_MOVEMENT_MODIFIER = rl("apex_movement");
-    private static final ResourceLocation CORNERED_HEALING_MODIFIER = rl("cornered_beast_healing");
-    private static final ResourceLocation VIOLENT_ATTACK_SPEED_MODIFIER = rl("violent_pulse_attack_speed");
-    private static final ResourceLocation VIOLENT_MOVEMENT_MODIFIER = rl("violent_pulse_movement");
-    private static final ResourceLocation SELF_BOUND_STEP_MODIFIER = rl("self_bound_step");
-    private static final ResourceLocation SELF_BOUND_DAMAGE_MODIFIER = rl("self_bound_damage");
-    private static final ResourceLocation SELF_BOUND_MOVEMENT_MODIFIER = rl("self_bound_movement");
-    private static final ResourceLocation RAPID_ASCENT_STEP_MODIFIER = rl("rapid_ascent_step");
     private static final ResourceLocation ACCELERATED_DAMAGE_MODIFIER = rl("accelerated_future_damage");
     private static final ResourceLocation ACCELERATED_ATTACK_SPEED_MODIFIER = rl("accelerated_future_attack_speed");
 
-    private static ResourceLocation rl(String path) {
-        return ResourceLocation.fromNamespaceAndPath(MOD_ID, path);
-    }
-
+    private static final ResourceLocation SOLEMN_DRAW = rl("solemn_draw");
+    private static final ResourceLocation SHARPEN_PIERCE = rl("sharpen_pierce");
+    private static final ResourceLocation HYPERTHYMESIA_HP = rl("hyperthymesia_hp");
+    private static final ResourceLocation SOJOURNER_MOVE = rl("sojourner_move");
+    private static final ResourceLocation SHATTER_PIERCE = rl("shatter_pierce");
     // ===== Registration =====
 
     public static void register() {
@@ -252,36 +178,6 @@ public class ModEventHandlers {
     // ===================================================================
     // Utility Methods
     // ===================================================================
-
-    private static int getEnchantmentLevel(LivingEntity entity, ResourceKey<Enchantment> enchantment) {
-        Holder<Enchantment> holder = ModEnchantments.getHolder(enchantment);
-        int level = 0;
-        for (EquipmentSlot slot : EquipmentSlot.values()) {
-            int enchantLevel = entity.getItemBySlot(slot).getEnchantmentLevel(holder);
-            if (enchantLevel > level) {
-                level = enchantLevel;
-            }
-        }
-        return level;
-    }
-
-    private static int getMainHandEnchantmentLevel(LivingEntity entity, ResourceKey<Enchantment> enchantment) {
-        return entity.getMainHandItem().getEnchantmentLevel(ModEnchantments.getHolder(enchantment));
-    }
-
-    private static int getSlotEnchantmentLevel(LivingEntity entity, ResourceKey<Enchantment> enchantment, EquipmentSlot slot) {
-        return entity.getItemBySlot(slot).getEnchantmentLevel(ModEnchantments.getHolder(enchantment));
-    }
-
-    private static boolean hasEnchantmentInInventory(Player player, ResourceKey<Enchantment> enchantment) {
-        Holder<Enchantment> holder = ModEnchantments.getHolder(enchantment);
-        for (int i = 0; i < player.getInventory().getContainerSize(); i++) {
-            if (player.getInventory().getItem(i).getEnchantmentLevel(holder) > 0) {
-                return true;
-            }
-        }
-        return false;
-    }
 
     private static List<LivingEntity> getNearbySameType(LivingEntity center, double radius) {
         EntityType<?> type = center.getType();
@@ -535,7 +431,7 @@ public class ModEventHandlers {
     public static void enforceUnyieldingFateFloor(LivingDamageEvent.Pre event) {
         LivingEntity defender = event.getEntity();
         if (defender.level().isClientSide()) return;
-        if (!com.zhonz.moreenchantments.util.WeepingFireHelper.wearsUnyieldingFate(defender)) return;
+        if (!WeepingFireHelper.wearsUnyieldingFate(defender)) return;
         float floor = Math.max(0.0F, defender.getHealth() - 1.0F);
         if (event.getNewDamage() > floor) {
             if (LOGGER.isDebugEnabled()) {
@@ -556,36 +452,17 @@ public class ModEventHandlers {
         float amount = event.getNewDamage();
 
         if (attackerEntity instanceof LivingEntity attacker) {
-            // 攻击结算前确保乘伤/加伤属性已按当前状态刷新(幂等; 对所有 LivingEntity 生效, Q8)
-            refreshDamageMultiplierAggregate(attacker);
+            DamageSettlement.refreshAttack(EVENT_COND_CTX, attacker);
             amount = applyAttackerEnchantments(attacker, defender, source, amount);
-            // Q9: 事件条件型乘伤(泰坦打精英×2)在结算前以"临时 modifier"乘入
-            // damage_multiplier(与 tick 聚合乘积严格相乘), 统一结算后立即清除。
-            // 事件条件型加伤(冲锋手/我的海疆/血泣/破军/血路等 "+%" 语义)同样以临时
-            // modifier 累加进 bonus_damage, 结算后清除, 与 tick 加伤严格累加。
-            // 见 computeEventConditionalMultiplier / computeEventBonusPercent 及配套 apply/clear。
-            double eventMult = computeEventConditionalMultiplier(attacker, defender);
-            applyEventMultiplierTemporary(attacker, eventMult);
-            double eventBonus = computeEventBonusPercent(attacker, defender);
-            applyEventBonusTemporary(attacker, eventBonus);
-            // flat 绝对加伤(fleet_footsteps/floating_grace)由链上副作用函数写入属性
-            // 统一增伤属性结算: 先加算(bonus_damage), 再乘算(damage_multiplier), 最后 + flat
-            amount = applyUnifiedDamageAttributes(attacker, amount);
-            clearEventMultiplierTemporary(attacker);
-            clearEventBonusTemporary(attacker);
-            clearEventFlatTemporary(attacker);
             // 庄严哀悼: 以最终伤害记录"本次命中伤害"(击杀溅射基准)
             if (attacker instanceof Player mourner) {
                 recordMourningDamage(mourner, amount);
             }
         }
-        // 收到伤害通道: 结算前刷新 defender 的 tick 常驻减伤/易伤聚合(穿戴+状态判定)
-        refreshIncomingAggregate(defender);
+        // 保留原顺序：先取装备快照，再处理转移、回复等副作用，最后读取本次命中的标记。
+        DamageSettlement.refreshIncoming(defender, IncomingDamageRules.equipment(LEVELS, defender));
         amount = applyDefenderEnchantments(defender, source, amount);
-
-        // 收到伤害通道(round-incoming): 易伤(>1)与减伤(<1)统一聚合于 defender.incoming_damage,
-        // 护甲结算后乘一次(用户口径)。applyIncomingSettlement 计算本事件条件乘积 → 写聚合 → 乘 → 清除。
-        amount = applyIncomingSettlement(defender, source, amount);
+        amount = DamageSettlement.incoming(defender, amount, IncomingDamageRules.onHit(LEVELS, defender, source));
 
         if (LOGGER.isDebugEnabled()) {
             LOGGER.debug("[DamageEvent] Final amount={} (original={})", amount, event.getOriginalDamage());
@@ -596,131 +473,12 @@ public class ModEventHandlers {
         tryFleshToBoneBreak(defender);
     }
 
-    private static final ResourceLocation INCOMING_EVENT_MULT = rl("incoming_event_mult");
-
-    /**
-     * 收到伤害统一结算: 本伤害事件内受击侧易伤/减伤的总乘积 → incoming_damage 事件临时聚合
-     * → amount × 属性值 → 清除(下一次事件重算)。副作用函数(标记过期清理等)仍各自调用。
-     */
-    private static float applyIncomingSettlement(LivingEntity defender, DamageSource source, float amount) {
-        double product = 1.0D;
-        // My Sea Domain 标记易伤: +30%~60%(刷新窗口 20 秒 = 400 tick)
-        product *= mySeaDomainVulnerabilityFactor(defender);
-        // Prophet's Call 标记: ×2.7
-        product *= prophetsCallFactor(defender);
-        // 74. 冬痕(雪的殇标记, 冰霜伤害 +50%)
-        product *= winterMarkFactor(defender, source);
-        // 43. 燃烧的黄昏: 目标火焰易伤(火焰来源 ×(1+pct))
-        product *= burningDuskFactor(defender, source);
-        // 56. 惨白的午夜: 标记目标易伤 ×1.3
-        product *= paleVulnerabilityFactor(defender);
-        // 49. 不停狩: 叠层受伤 -(10%×stacks)(主手, 叠层更新一次)
-        product *= ceaselessHuntFactor(defender);
-        // 事件条件乘数必须以"当前属性值"为基数追加, 才能与 tick 常驻聚合保持严格乘积
-        // (属性 ADD_VALUE 是加和: 直接写 product-1 会变成 product_t + product_e - 1)。
-        com.zhonz.moreenchantments.common.damage.UnifiedDamageEngine.applyEventMultiplierTemporary(
-                defender.getAttribute(com.zhonz.moreenchantments.attribute.ZhonzAttributes.INCOMING_DAMAGE),
-                INCOMING_EVENT_MULT, product);
-        amount = applyIncomingDamageAttributes(defender, amount);
-        // 清除事件临时聚合(幂等)
-        var inst = defender.getAttribute(com.zhonz.moreenchantments.attribute.ZhonzAttributes.INCOMING_DAMAGE);
-        if (inst != null) inst.removeModifier(INCOMING_EVENT_MULT);
-        return amount;
-    }
-
-    private static double winterMarkFactor(LivingEntity defender, DamageSource source) {
-        CompoundTag defData = getEntityData(defender);
-        long until = defData.getLong(KEY_WINTER_MARK_UNTIL);
-        if (until <= 0 || defender.level().getGameTime() >= until) return 1.0D;
-        boolean frostish = isFrostSource(source);
-        if (!frostish && source.getEntity() instanceof LivingEntity atk
-                && getMainHandEnchantmentLevel(atk, ModEnchantments.SNOW_WOUND) > 0) {
-            frostish = true;
-        }
-        return frostish ? 1.5D : 1.0D; // 冬痕: 冰霜伤害 +50%
-    }
-
-    private static double burningDuskFactor(LivingEntity defender, DamageSource source) {
-        CompoundTag data = getEntityData(defender);
-        float pct = data.getFloat(KEY_BURNING_DUSK_PCT);
-        if (pct <= 0) return 1.0D;
-        // 文档 #42(ENCHANTMENTS.md L262):「使其受到的火焰伤害 +10%(可叠加,无上限;**10 秒未刷新则清除**)」。
-        // 该 10 秒窗口必须在这里(读取时)生效: 过期清理原本只写在玩家 tick 路径里(见 tickTimedCleanup),
-        // 于是**怪物身上的易伤永不过期**且会持续累加 —— 与文档"10 秒未刷新则清除"不符。
-        // 对照: paleVulnerabilityFactor 就是按"读取时判过期"写的, 这里补齐同一口径。
-        long until = data.getLong(KEY_BURNING_DUSK_UNTIL);
-        if (until <= 0L || defender.level().getGameTime() >= until) {
-            data.remove(KEY_BURNING_DUSK_PCT);
-            data.remove(KEY_BURNING_DUSK_UNTIL);
-            return 1.0D;
-        }
-        if (!source.is(net.minecraft.tags.DamageTypeTags.IS_FIRE) && !source.is(WEEPING_FIRE)) return 1.0D;
-        return 1.0f + pct;
-    }
-
-    private static double paleVulnerabilityFactor(LivingEntity defender) {
-        CompoundTag d = getEntityData(defender);
-        if (!d.contains(KEY_PALE_VULN_UNTIL)) return 1.0D;
-        if (defender.level().getGameTime() >= d.getLong(KEY_PALE_VULN_UNTIL)) {
-            d.remove(KEY_PALE_VULN_UNTIL);
-            return 1.0D;
-        }
-        return 1.3D;
-    }
-
-    private static double ceaselessHuntFactor(LivingEntity defender) {
-        if (getMainHandEnchantmentLevel(defender, ModEnchantments.CEASELESS_HUNT) <= 0) return 1.0D;
-        int stacks = updateCeaselessHunt(getEntityData(defender), defender.level().getGameTime());
-        if (stacks <= 0) return 1.0D;
-        return 1.0f - 0.10f * stacks;
-    }
-
-    private static double mySeaDomainVulnerabilityFactor(LivingEntity defender) {
-        CompoundTag targetData = getEntityData(defender);
-        if (!targetData.contains(KEY_MY_SEA_DOMAIN_START)) return 1.0D;
-        long now = defender.level().getGameTime();
-        long start = targetData.getLong(KEY_MY_SEA_DOMAIN_START);
-        // 文档 #11(ENCHANTMENTS.md:76, README.md:128):「可被重复添加刷新效果时间」——
-        // 过期只由**刷新出来的失效时刻**(UNTIL)决定, 递增起点 START 不受重复命中影响。
-        // UNTIL 缺失时(旧存档)回退到"起点 + 20 秒(400 tick)"的老口径, 行为不退化。
-        long until = targetData.getLong(KEY_MY_SEA_DOMAIN_UNTIL);
-        if ((until > 0L && now >= until) || now - start > 400) {
-            targetData.remove(KEY_MY_SEA_DOMAIN_START);
-            targetData.remove(KEY_MY_SEA_DOMAIN_UNTIL);
-            return 1.0D;
-        }
-        long elapsed = now - start;
-        float vulnerability;
-        if (elapsed < 200) {
-            vulnerability = 0.30f;
-        } else if (elapsed < 600) {
-            vulnerability = 0.30f + 0.30f * ((float) (elapsed - 200) / 400f);
-        } else {
-            vulnerability = 0.60f;
-        }
-        return 1.0f + vulnerability;
-    }
-
-    private static double prophetsCallFactor(LivingEntity defender) {
-        CompoundTag data = getEntityData(defender);
-        if (!data.getBoolean(KEY_PROPHETS_CALL_ACTIVE)) return 1.0D;
-        if (defender.level().getGameTime() >= data.getLong(KEY_PROPHETS_CALL_UNTIL)) {
-            data.remove(KEY_PROPHETS_CALL_ACTIVE);
-            data.remove(KEY_PROPHETS_CALL_UNTIL);
-            return 1.0D;
-        }
-        return 2.7D; // 170% more = 2.7x
-    }
-
     private static void tryFleshToBoneBreak(LivingEntity defender) {
         ItemStack weapon = defender.getMainHandItem();
         if (weapon.isEmpty()) return;
-        if (weapon.getEnchantmentLevel(ModEnchantments.getHolder(ModEnchantments.FLESH_SACRIFICE)) <= 0) return;
-
-        // Switch flesh_sacrifice → bone_break on the weapon
         Holder<Enchantment> fleshHolder = ModEnchantments.getHolder(ModEnchantments.FLESH_SACRIFICE);
+        if (weapon.getEnchantmentLevel(fleshHolder) <= 0) return;
         Holder<Enchantment> boneHolder = ModEnchantments.getHolder(ModEnchantments.BONE_BREAK);
-        if (fleshHolder == null || boneHolder == null) return;
 
         ItemEnchantments current = weapon.getOrDefault(DataComponents.ENCHANTMENTS, ItemEnchantments.EMPTY);
         ItemEnchantments.Mutable mutable = new ItemEnchantments.Mutable(current);
@@ -747,14 +505,8 @@ public class ModEventHandlers {
             getEntityData(p).putLong(KEY_FOREKNOWLEDGE_LAST_COMBAT, p.level().getGameTime());
         }
 
-        // NOTE: 终结/必须开辟的通路/收割 handled in onLivingHurt
-        // NOTE: 挂 不在攻击事件中处理任何额外伤害
-
-        amount = applySanction(attacker, defender, amount);
-        // charger / army_breaker / my_sea_domain / blood_weep / blood_path / liberator 的加成
-        // 已迁入统一属性通道事件临时 modifier(见 computeEventBonusPercent /
-        // computeEventConditionalMultiplier, 于 onLivingDamage 结算段执行)
-        // supreme_art 加伤已迁移到 bonus_damage 属性通道(tickSupremeArt 维护)
+        // 每次命中独立计算固定加伤。下方范围攻击会同步触发新的伤害事件。
+        double sanction = sanctionDamage(attacker, defender);
         applyMySeaDomainMark(attacker, defender);
         applyAreaStrike(attacker, defender, source, mainHand, amount);
         applySelfDoubt(attacker, defender);
@@ -762,76 +514,41 @@ public class ModEventHandlers {
         applyShellStrip(attacker, defender, amount);
         applySuppression(attacker, defender);
         amount = applyExplosiveDawn(attacker, defender, source, mainHand, amount);
-        // 26. 假面的愚者: 随机增益/减益只在**受到攻击时**发放(见 applyFoolsMaskOnHit),
-        // 文档 #26(ENCHANTMENTS.md:155-156 / README.md:256-258)未授权"攻击时"也掷, 原调用已删。
-        amount = applyFleetingGraceBonus(attacker, amount);
+        double grace = consumeFleetingGrace(attacker);
         applyFlippingCoin(attacker, defender);
         applyGrievousWound(attacker, defender);
-        // blood_path 加成已迁入 bonus_damage 事件临时通道(computeEventBonusPercent)
-        // 30. 骨碎/Bone Break ×6: 已迁移到乘伤聚合器(tickDamageMultiplierAggregator)
-        // --- 38. 终点倒计时: 施加记录buff ---
-        amount = applyFinalCountdown(attacker, defender, amount);
-        // --- 39. 将我抹去，将你也抹去: 击杀目标及其同类 ---
+        applyFinalCountdown(attacker, defender);
         applyEraseMe(attacker, defender, source);
-        // --- 40. 目不能追，耳未可即: 下次攻击+上次伤害10% ---
-        amount = applyFleetFootstepsDamage(attacker, amount);
-        // --- 41. 节奏: 攻击间隔稳定则+50%(计时副作用在链上, ×1.5 乘伤已迁乘伤事件通道) ---
-        amount = applyRhythm(attacker, amount);
-        // --- 42/44 乘伤已迁入 computeEventConditionalMultiplier(lonely_noon 着火 /
-        //     fools_mask 随机 / weeping_child 自燃), 链上只留副作用 ---
+        double fleet = recordFleetFootsteps(attacker, amount);
+        applyRhythm(attacker);
         applyWeepingChildIgnite(attacker, defender);
-        // --- 43. 燃烧的黄昏: 对燃烧目标叠加火焰易伤 ---
         applyBurningDusk(attacker, defender);
-        // --- 46-52. 攻击侧: 困兽之斗/剧烈搏动/不停狩/新太阳/极速攀升 ---
-        amount = applyViolentPulseAttack(attacker, amount);
-        applyCeaselessHuntStack(attacker); // 叠层副作用(伤害+5%/层已迁 computeEventBonusPercent)
-        amount = applyNewSun(attacker, defender, amount);
-        // --- 54-57. 止步/惨白的午夜/悲伤的红 ---
-        applyHaltSlow(attacker, defender); // 减速副作用(伤害+40%已迁 computeEventBonusPercent)
-        applyPaleMidnightMark(attacker, defender); // 发光+易伤副作用(伤害+50%已迁 computeEventBonusPercent)
-        // sorrowful_red 已迁移到 bonus_damage 属性通道(见 tickSorrowfulRedBonus)
-        // titan 乘伤已迁入事件乘伤(computeEventConditionalMultiplier, Q9 试点), 链上不再手写乘
+        applyViolentPulseAttack(attacker);
+        applyCeaselessHuntStack(attacker);
+        applyNewSun(attacker, defender);
+        applyHaltSlow(attacker, defender);
+        applyPaleMidnightMark(attacker, defender);
         if (attacker instanceof Player p) {
             CompoundTag pdata = p.getPersistentData();
             applyKeenWill(p, pdata, p.tickCount); // 叠层并立即把基础攻击+1 同步到 ATTACK_DAMAGE
-            applySnowSorrow(p, defender);
+            WinterMark.apply(LEVELS, p, defender);
             gainShatterStack(p, pdata, p.tickCount);
             tryHeavenChain(defender, source);
         }
-        return amount;
+        return DamageSettlement.attack(EVENT_COND_CTX, attacker, defender, amount,
+                new DamageSettlement.FlatDamage(sanction, grace, fleet));
     }
 
-    private static float applySanction(LivingEntity attacker, LivingEntity defender, float amount) {
-        int sanctionLevel = getMainHandEnchantmentLevel(attacker, ModEnchantments.SANCTION);
-        if (sanctionLevel <= 0) return amount;
-        // 4. 制裁: 目标最大生命值 1%/2%/3% 的真伤, 写入 flat_damage 事件临时通道,
-        // 由统一结算(+flat)在护甲结算后加入 → 无视护甲/减免, 且参与最终伤害判定
-        // (而非旧版直接 setHealth, 避免 setHealth(0) 不触发死亡 / 不参与后续结算)。
-        float trueDamage = defender.getMaxHealth() * (0.01f * sanctionLevel);
-        setFlatDamage(attacker, EVENT_FLAT_SANCTION, trueDamage);
-        if (LOGGER.isDebugEnabled()) {
-            LOGGER.debug("[Sanction] Added {} true damage via flat_damage (level={})", trueDamage, sanctionLevel);
-        }
-        return amount;
+    private static double sanctionDamage(LivingEntity attacker, LivingEntity defender) {
+        int level = getMainHandEnchantmentLevel(attacker, ModEnchantments.SANCTION);
+        return level > 0 ? defender.getMaxHealth() * (0.01F * level) : 0.0D;
     }
 
     /** 11. 我的海疆攻击加成(+60%)已迁入 bonus_damage 事件临时通道; 此函数仅保留标记副作用。 */
     private static void applyMySeaDomainMark(LivingEntity attacker, LivingEntity defender) {
         if (getMainHandEnchantmentLevel(attacker, ModEnchantments.MY_SEA_DOMAIN) <= 0) return;
         if (attacker.getMainHandItem().getItem() != Items.TRIDENT) return;
-        long now = defender.level().getGameTime();
-        CompoundTag targetData = getEntityData(defender);
-        // 文档 #11(ENCHANTMENTS.md:76, README.md:128):「时间越长伤害增加越高, 最多 30 秒增加到 60%」
-        // 与「可被重复添加**刷新效果时间**」—— 递增起点 START 只在缺失时写(首个标记),
-        // 之后每次命中只刷新失效时刻 UNTIL。原实现每次命中都覆盖 START, 使持续战斗中
-        // elapsed≈0, 目标永远停在 +30%, 30 秒的 60% 档位不可达。
-        if (!targetData.contains(KEY_MY_SEA_DOMAIN_START)) {
-            targetData.putLong(KEY_MY_SEA_DOMAIN_START, now);
-        }
-        // README.md:128 定为 20 秒(ENCHANTMENTS.md:76 的 60 秒作废) = 400 tick。
-        // 语义: 这是**刷新窗口** —— 每次命中都重新计时; 持续挨打则窗口不失效,
-        // 易伤仍按 START 递增到 30 秒的 60% 峰值; 停手 20 秒才过期。仅改失效窗口长度, 递增逻辑不动。
-        targetData.putLong(KEY_MY_SEA_DOMAIN_UNTIL, now + 400);
+        IncomingDamageRules.markSea(getEntityData(defender), defender.level().getGameTime());
     }
 
     private static void applyAreaStrike(LivingEntity attacker, LivingEntity defender, DamageSource source,
@@ -964,7 +681,7 @@ public class ModEventHandlers {
 
     /**
      * 假面的愚者: 佩戴者**受到攻击时**获得随机增益(幸运)或减益(不幸)。
-     * 随机乘数 ×(1~3)/×(0.01~1) 已迁 computeEventConditionalMultiplier。
+     * 随机乘数 ×(1~3)/×(0.01~1) 已迁 EventDamageConditions.computeConditionalMultiplier。
      * 文档 #26(ENCHANTMENTS.md:155-156 / README.md:256-258)只写了"受到攻击时",
      * 攻击侧的发放(原 applyFoolsMaskSideEffects)已删。
      */
@@ -978,15 +695,14 @@ public class ModEventHandlers {
         }
     }
 
-    /** 倏忽恩赐: 记录受击值已由 recordFleetingGrace 累积; 攻击时把记录×2 写入 flat_damage(绝对加伤通道), 不再 amount 上加。 */
-    private static float applyFleetingGraceBonus(LivingEntity attacker, float amount) {
-        if (getEnchantmentLevel(attacker, ModEnchantments.FLEETING_GRACE) <= 0) return amount;
+    /** 倏忽恩赐在原来的命中阶段消耗记录，固定加伤延迟到结算时写入。 */
+    private static double consumeFleetingGrace(LivingEntity attacker) {
+        if (getEnchantmentLevel(attacker, ModEnchantments.FLEETING_GRACE) <= 0) return 0.0D;
         CompoundTag data = getEntityData(attacker);
         float stored = data.getFloat(KEY_FLEETING_GRACE_STORED);
-        if (stored <= 0) return amount;
+        if (stored <= 0) return 0.0D;
         data.putFloat(KEY_FLEETING_GRACE_STORED, 0);
-        setFlatDamage(attacker, EVENT_FLAT_GRACE, stored * 2.0D);
-        return amount;
+        return stored * 2.0D;
     }
 
     private static void applyFlippingCoin(LivingEntity attacker, LivingEntity defender) {
@@ -1025,17 +741,7 @@ public class ModEventHandlers {
 
     private static void applyGrievousWound(LivingEntity attacker, LivingEntity defender) {
         if (getMainHandEnchantmentLevel(attacker, ModEnchantments.GRIEVOUS_WOUND) <= 0) return;
-        // Apothic Attributes 接入: 给目标挂 HEALING_RECEIVED -30% 修饰,5 秒(100 tick)后移除。
-        // Apothic 的 heal(LivingHealEvent) 处理会自动按该属性缩放所有治疗效果。
-        addTransient(defender, ALObjects.Attributes.HEALING_RECEIVED,
-                GRIEVOUS_WOUND_HEALING_MODIFIER, -0.30, AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL);
-        if (defender.level() instanceof ServerLevel serverLevel) {
-            serverLevel.getServer().tell(new net.minecraft.server.TickTask(100, () ->
-                    removeModifier(defender, ALObjects.Attributes.HEALING_RECEIVED, GRIEVOUS_WOUND_HEALING_MODIFIER)));
-        }
-        if (LOGGER.isDebugEnabled()) {
-            LOGGER.debug("[GrievousWound] Applied -30% healing received to {} for 5s", defender.getName().getString());
-        }
+        TimedCombatEffects.wound(defender);
     }
 
     private static String getMobTypeId(LivingEntity entity) {
@@ -1081,28 +787,20 @@ public class ModEventHandlers {
 
     private static float applyDefenderEnchantments(LivingEntity defender, DamageSource source, float amount) {
         Entity attackerEntity = source.getEntity();
-        applyDeepSeasGrace(defender, amount);
         applyGemUmbrella(defender, attackerEntity);
         amount = applyFishballTransfer(defender, source, amount); // 转移出去的部分从本次伤害里扣除
-        applyToughnessShield(defender);
         applyEmergencyRescue(defender, amount);
         // 终点倒计时: 倒计时期间累积目标受到的伤害
-        amount = accumulateFinalCountdown(defender, amount);
+        TimedCombatEffects.recordDamage(defender, amount);
         return amount;
     }
 
-    private static float applyDeepSeasGrace(LivingEntity defender, float amount) {
-        int level = getEnchantmentLevel(defender, ModEnchantments.DEEP_SEAS_GRACE);
-        if (level <= 0) return amount;
-        float healRatio = level == 1 ? 0.05f : (level == 2 ? 0.10f : 0.20f);
-        float healAmount = defender.getMaxHealth() * healRatio;
-        // Heal on the next tick so the player sees the full damage first.
-        if (defender.level() instanceof ServerLevel serverLevel) {
-            serverLevel.getServer().tell(new net.minecraft.server.TickTask(1, () -> {
-                if (defender.isAlive()) defender.heal(healAmount);
-            }));
-        }
-        return amount;
+    /** 伤害已扣除后再回血，避免满血时治疗被吞掉。 */
+    @SubscribeEvent
+    public static void onDeepSeasGraceDamage(LivingDamageEvent.Post event) {
+        LivingEntity defender = event.getEntity();
+        if (defender.level().isClientSide() || !defender.isAlive() || event.getNewDamage() <= 0) return;
+        applyDeepSeasGrace(defender);
     }
 
     private static void applyGemUmbrella(LivingEntity defender, Entity attackerEntity) {
@@ -1149,29 +847,6 @@ public class ModEventHandlers {
         return Math.max(0.0f, amount - moved);
     }
 
-    private static void applyToughnessShield(LivingEntity defender) {
-        if (getEnchantmentLevel(defender, ModEnchantments.TOUGHNESS) <= 0) return;
-        if (!defender.isUsingItem() || !defender.getUseItem().is(Items.SHIELD)) return;
-
-        ItemStack shield = defender.getUseItem();
-        if (shield.getDamageValue() < shield.getMaxDamage() - 1) return;
-        CompoundTag data = getEntityData(defender);
-        if (data.getBoolean("zhonz_toughness_triggered")) return;
-
-        data.putBoolean("zhonz_toughness_triggered", true);
-        addTransient(defender, Attributes.ARMOR, TOUGHNESS_ARMOR_MODIFIER, 20.0, AttributeModifier.Operation.ADD_VALUE);
-        addTransient(defender, Attributes.ARMOR_TOUGHNESS, TOUGHNESS_TOUGHNESS_MODIFIER, 20.0, AttributeModifier.Operation.ADD_VALUE);
-
-        // Remove after 10 seconds
-        if (defender.level() instanceof ServerLevel serverLevel) {
-            serverLevel.getServer().tell(new net.minecraft.server.TickTask(200, () -> {
-                removeModifier(defender, Attributes.ARMOR, TOUGHNESS_ARMOR_MODIFIER);
-                removeModifier(defender, Attributes.ARMOR_TOUGHNESS, TOUGHNESS_TOUGHNESS_MODIFIER);
-                getEntityData(defender).remove("zhonz_toughness_triggered");
-            }));
-        }
-    }
-
     private static void applyEmergencyRescue(LivingEntity defender, float amount) {
         if (getEnchantmentLevel(defender, ModEnchantments.EMERGENCY_RESCUE) <= 0) return;
         CompoundTag data = getEntityData(defender);
@@ -1192,47 +867,9 @@ public class ModEventHandlers {
     // ===================================================================
 
     // --- 38. 终点倒计时: 命中施加倒计时 buff,期间记录目标所受伤害,结束时造成记录值10%伤害 ---
-    private static float applyFinalCountdown(LivingEntity attacker, LivingEntity defender, float amount) {
-        if (getMainHandEnchantmentLevel(attacker, ModEnchantments.FINAL_COUNTDOWN) <= 0) return amount;
-        CompoundTag d = getEntityData(defender);
-        if (d.contains(KEY_COUNTDOWN_UNTIL)) return amount; // 已有倒计时,不重复施加
-
-        long until = defender.level().getGameTime() + FINAL_COUNTDOWN_TICKS;
-        d.putLong(KEY_COUNTDOWN_UNTIL, until);
-        d.putFloat(KEY_COUNTDOWN_DAMAGE, 0);
-
-        // 倒计时结束时结算
-        if (defender.level() instanceof ServerLevel serverLevel) {
-            LivingEntity target = defender;
-            serverLevel.getServer().tell(new net.minecraft.server.TickTask(FINAL_COUNTDOWN_TICKS, () -> {
-                CompoundTag td = getEntityData(target);
-                if (!td.contains(KEY_COUNTDOWN_UNTIL)) return;
-                if (target.isAlive()) {
-                    float recorded = td.getFloat(KEY_COUNTDOWN_DAMAGE);
-                    if (recorded > 0) {
-                        target.hurt(target.damageSources().magic(), recorded * 0.1f);
-                        if (LOGGER.isDebugEnabled()) {
-                            LOGGER.debug("[FinalCountdown] Dealt {} (10% of recorded {})", recorded * 0.1f, recorded);
-                        }
-                    }
-                }
-                td.remove(KEY_COUNTDOWN_UNTIL);
-                td.remove(KEY_COUNTDOWN_DAMAGE);
-            }));
-        }
-        return amount;
-    }
-
-    private static float accumulateFinalCountdown(LivingEntity defender, float amount) {
-        CompoundTag d = getEntityData(defender);
-        if (!d.contains(KEY_COUNTDOWN_UNTIL)) return amount;
-        if (defender.level().getGameTime() >= d.getLong(KEY_COUNTDOWN_UNTIL)) {
-            d.remove(KEY_COUNTDOWN_UNTIL);
-            d.remove(KEY_COUNTDOWN_DAMAGE);
-            return amount;
-        }
-        d.putFloat(KEY_COUNTDOWN_DAMAGE, d.getFloat(KEY_COUNTDOWN_DAMAGE) + amount);
-        return amount;
+    private static void applyFinalCountdown(LivingEntity attacker, LivingEntity defender) {
+        if (getMainHandEnchantmentLevel(attacker, ModEnchantments.FINAL_COUNTDOWN) <= 0) return;
+        TimedCombatEffects.startCountdown(defender);
     }
 
     // --- 39. 将我抹去，将你也抹去: 直接杀死目标及其同类(无法正常获取) ---
@@ -1260,8 +897,8 @@ public class ModEventHandlers {
     }
 
     // --- 40. 目不能追，耳未可即: 记录本次伤害,下次攻击额外造成其10%(flat 绝对加伤 → flat_damage 通道) ---
-    private static float applyFleetFootstepsDamage(LivingEntity attacker, float amount) {
-        if (getEnchantmentLevel(attacker, ModEnchantments.FLEET_FOOTSTEPS) <= 0) return amount;
+    private static double recordFleetFootsteps(LivingEntity attacker, float amount) {
+        if (getEnchantmentLevel(attacker, ModEnchantments.FLEET_FOOTSTEPS) <= 0) return 0.0D;
         CompoundTag data = getEntityData(attacker);
         float last = data.getFloat(KEY_FLEET_LAST_ATTACK);
         float bonus = last * 0.10f;
@@ -1270,27 +907,15 @@ public class ModEventHandlers {
         if (LOGGER.isDebugEnabled()) {
             LOGGER.debug("[FleetFootsteps] last={} bonus={} amount={}", last, bonus, amount);
         }
-        setFlatDamage(attacker, EVENT_FLAT_FLEET, bonus);
-        return amount;
-    }
-
-    private static void tickFleetFootsteps(Player player, CompoundTag data) {
-        int level = getSlotEnchantmentLevel(player, ModEnchantments.FLEET_FOOTSTEPS, EquipmentSlot.FEET);
-        int last = data.getInt(KEY_FLEET_FOOTSTEPS_LAST_LEVEL);
-        if (level == last) return;
-        data.putInt(KEY_FLEET_FOOTSTEPS_LAST_LEVEL, level);
-        setTransient(player, Attributes.MOVEMENT_SPEED, FLEET_FOOTSTEPS_SPEED_MODIFIER,
-                level > 0 ? 0.5 : 0, AttributeModifier.Operation.ADD_MULTIPLIED_BASE);
-        setTransient(player, Attributes.STEP_HEIGHT, FLEET_FOOTSTEPS_STEP_MODIFIER,
-                level > 0 ? 0.5 : 0, AttributeModifier.Operation.ADD_VALUE);
+        return bonus;
     }
 
     // --- 41. 节奏: 攻击间隔与记录值相差 ±0.2 秒(4 tick)内则伤害 +50% ---
     // 拆解方案(round13): 计时副作用(读/写 last/recorded)保留在此链上函数;
     // 命中判定在此完成并写 KEY_RHYTHM_HIT_ATTACK 标志, ×1.5 乘伤由
-    // computeEventConditionalMultiplier(乘伤事件通道)在结算前读取标志并应用。
-    private static float applyRhythm(LivingEntity attacker, float amount) {
-        if (getMainHandEnchantmentLevel(attacker, ModEnchantments.RHYTHM) <= 0) return amount;
+    // EventDamageConditions.computeConditionalMultiplier(乘伤事件通道)在结算前读取标志并应用。
+    private static void applyRhythm(LivingEntity attacker) {
+        if (getMainHandEnchantmentLevel(attacker, ModEnchantments.RHYTHM) <= 0) return;
         CompoundTag data = getEntityData(attacker);
         long now = attacker.level().getGameTime();
         long last = data.getLong(KEY_RHYTHM_LAST_ATTACK);
@@ -1312,44 +937,29 @@ public class ModEventHandlers {
             }
         }
         data.putLong(KEY_RHYTHM_LAST_ATTACK, now);
-        return amount;
     }
 
-    // --- 42. 孤独的正午: 对着火目标伤害 +50%/×2 已迁入 computeEventConditionalMultiplier(乘伤事件通道) ---
+    // --- 42. 孤独的正午: 对着火目标伤害 +50%/×2 已迁入 EventDamageConditions.computeConditionalMultiplier(乘伤事件通道) ---
 
     // --- 43. 燃烧的黄昏: 对燃烧目标叠加 +10% 火焰易伤(可叠加无上限,配孤独的正午 ×2) ---
     private static void applyBurningDusk(LivingEntity attacker, LivingEntity defender) {
         if (getMainHandEnchantmentLevel(attacker, ModEnchantments.BURNING_DUSK) <= 0) return;
         if (!defender.isOnFire()) return;
         boolean noon = getMainHandEnchantmentLevel(attacker, ModEnchantments.LONELY_NOON) > 0;
-        CompoundTag d = getEntityData(defender);
-        float pct = d.getFloat(KEY_BURNING_DUSK_PCT);
-        float add = noon ? 0.20f : 0.10f;
-        d.putFloat(KEY_BURNING_DUSK_PCT, pct + add);
-        d.putLong(KEY_BURNING_DUSK_UNTIL, defender.level().getGameTime() + 200); // 10 秒未刷新则清除
-        if (LOGGER.isDebugEnabled()) {
-            LOGGER.debug("[BurningDusk] target burning, +{}% -> total {}%", add * 100, (pct + add) * 100);
-        }
-    }
-
-    // --- 44. 比任何人都要悲伤的哭泣之子: 火焰免疫 / 点燃双方 / 自身燃烧增伤 ---
-    // 统一火焰免疫: 免疫与穿透共存, 穿透优先 —— 哭泣之火的"哭泣分支"无视对方一切火免
-    private static boolean isPiercingWeepingFire(DamageSource source) {
-        return source.is(WEEPING_FIRE)
-                && source.getEntity() instanceof LivingEntity le
-                && getMainHandEnchantmentLevel(le, ModEnchantments.WEEPING_CHILD) > 0;
+        IncomingDamageRules.addBurningDusk(getEntityData(defender), defender.level().getGameTime(),
+                noon ? 0.20F : 0.10F);
     }
 
     private static void applyWeepingChildImmunity(LivingEntity defender, LivingIncomingDamageEvent event) {
         if (getMainHandEnchantmentLevel(defender, ModEnchantments.WEEPING_CHILD) <= 0) return;
-        if (isPiercingWeepingFire(event.getSource())) return; // 穿透优先: 不挡哭泣之火
+        if (WeepingFireHelper.isPiercingWeepingFire(event.getSource())) return; // 穿透优先: 不挡哭泣之火
         // 免疫所有原版火焰(IS_FIRE, 含哭泣之火的一般 is_fire 属性)
         if (event.getSource().is(net.minecraft.tags.DamageTypeTags.IS_FIRE)) {
             event.setCanceled(true);
         }
     }
 
-    /** 44. 哭泣之子: 点燃双方 3 秒(乘伤 ×3/联动 ×2 已迁 computeEventConditionalMultiplier)。 */
+    /** 44. 哭泣之子: 点燃双方 3 秒(乘伤 ×3/联动 ×2 已迁 EventDamageConditions.computeConditionalMultiplier)。 */
     private static void applyWeepingChildIgnite(LivingEntity attacker, LivingEntity defender) {
         if (getMainHandEnchantmentLevel(attacker, ModEnchantments.WEEPING_CHILD) <= 0) return;
         // 点燃双方 3 秒
@@ -1361,67 +971,12 @@ public class ModEventHandlers {
     // 新附魔(45-53): 顶点/困兽之斗/剧烈搏动/耐心/不停狩/新太阳/自缚者/极速攀升/加速的未来
     // ===================================================================
 
-    private static boolean isHoldingApex(LivingEntity entity) {
-        return getMainHandEnchantmentLevel(entity, ModEnchantments.APEX) > 0
-                || getSlotEnchantmentLevel(entity, ModEnchantments.APEX, EquipmentSlot.OFFHAND) > 0;
-    }
-
-    // --- 45. "顶点": 主/副手 闪避+100%, 伤害+1000%(×11), 移速+100% (无法正常获取) ---
-    private static void tickApex(Player player, CompoundTag data) {
-        int level = isHoldingApex(player) ? 1 : 0;
-        int last = data.getInt("zhonz_apex_last");
-        if (level == last) return;
-        data.putInt("zhonz_apex_last", level);
-        setTransient(player, ALObjects.Attributes.DODGE_CHANCE, APEX_DODGE_MODIFIER,
-                level > 0 ? 1.00 : 0, AttributeModifier.Operation.ADD_VALUE);
-        // README.md:430「造成伤害增加 1000%」→ 本模组自己的独立乘区 bonus_damage。
-        // 不再写共享的 ATTACK_DAMAGE: 那是属性面板(属性模块 GUI 的"攻击伤害"行)与其他 mod
-        // 伤害管线都会读的公共输入, 写它就等于把增伤塞回属性模块的伤害结算里, 违背
-        // README.md:7「增伤效果只参与最后的伤害判定, 从而兼容其他 mod 的武器、装备」。
-        // 数值不变: bonus ADD_VALUE 10.0 → ×(1+10) = ×11, 与旧 MULT_TOTAL 10.0 完全等价。
-        addPercentBonus(player, APEX_DAMAGE_MODIFIER, level > 0 ? 10.0 : 0);
-        setTransient(player, Attributes.MOVEMENT_SPEED, APEX_MOVEMENT_MODIFIER,
-                level > 0 ? 1.0 : 0, AttributeModifier.Operation.ADD_MULTIPLIED_BASE);
-    }
-
-    // --- 46. 困兽之斗: 头盔, 生命<25% 受伤-50% 伤害+60% 治疗+50% ---
-    private static void tickCorneredBeast(Player player, CompoundTag data) {
-        // 文档 #46(ENCHANTMENTS.md:297, README.md:438)是"生命**低于** 25%" → 严格小于(恰好 25% 不生效)
-        boolean active = getSlotEnchantmentLevel(player, ModEnchantments.CORNERED_BEAST, EquipmentSlot.HEAD) > 0
-                && player.getHealth() < player.getMaxHealth() * 0.25f;
-        // 伤害+60% 迁入 bonus_damage(加伤通道), 每次 tick 刷新以响应血量变化(percent 计算下沉 common)
-        addPercentBonus(player, CORNERED_BEAST_BONUS_MODIFIER,
-                com.zhonz.moreenchantments.common.damage.TickBonusRules.corneredBeast(EVENT_COND_CTX.levels, player));
-        int level = active ? 1 : 0;
-        int last = data.getInt("zhonz_cornered_last");
-        if (level == last) return;
-        data.putInt("zhonz_cornered_last", level);
-        setTransient(player, ALObjects.Attributes.HEALING_RECEIVED, CORNERED_HEALING_MODIFIER,
-                level > 0 ? 0.50 : 0, AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL);
-    }
-
-    // --- 47. 剧烈搏动: 胸甲, 生命<50% 攻速+50% 移速+30% 攻击回复1生命 ---
-    private static void tickViolentPulse(Player player, CompoundTag data) {
-        // 文档 #47(ENCHANTMENTS.md:303, README.md:446)是"生命低于 50%" → 严格小于
-        boolean active = getSlotEnchantmentLevel(player, ModEnchantments.VIOLENT_PULSE, EquipmentSlot.CHEST) > 0
-                && player.getHealth() < player.getMaxHealth() * 0.5f;
-        int level = active ? 1 : 0;
-        int last = data.getInt("zhonz_violent_last");
-        if (level == last) return;
-        data.putInt("zhonz_violent_last", level);
-        setTransient(player, Attributes.ATTACK_SPEED, VIOLENT_ATTACK_SPEED_MODIFIER,
-                level > 0 ? 0.50 : 0, AttributeModifier.Operation.ADD_MULTIPLIED_BASE);
-        setTransient(player, Attributes.MOVEMENT_SPEED, VIOLENT_MOVEMENT_MODIFIER,
-                level > 0 ? 0.30 : 0, AttributeModifier.Operation.ADD_MULTIPLIED_BASE);
-    }
-
-    private static float applyViolentPulseAttack(LivingEntity attacker, float amount) {
-        if (getSlotEnchantmentLevel(attacker, ModEnchantments.VIOLENT_PULSE, EquipmentSlot.CHEST) <= 0) return amount;
+    private static void applyViolentPulseAttack(LivingEntity attacker) {
+        if (getSlotEnchantmentLevel(attacker, ModEnchantments.VIOLENT_PULSE, EquipmentSlot.CHEST) <= 0) return;
         // 文档 #47(ENCHANTMENTS.md:303, README.md:446): "生命低于 50%" → 严格小于
         if (attacker.getHealth() < attacker.getMaxHealth() * 0.5f && attacker.isAlive()) {
             attacker.heal(1.0f);
         }
-        return amount;
     }
 
     // --- 48. 耐心: 盾牌, 举盾>5秒后下一次抵挡伤害不消耗耐久 ---
@@ -1444,70 +999,17 @@ public class ModEventHandlers {
     }
 
     // --- 49. 不停狩: 武器, 5秒内连续战斗叠层(受伤-10%/层, 伤害+5%/层, 上限5层) ---
-    private static int updateCeaselessHunt(CompoundTag data, long now) {
-        long last = data.getLong(KEY_CEASELESS_LAST_COMBAT);
-        int stacks = data.getInt(KEY_CEASELESS_STACKS);
-        if (last != 0 && now - last <= 100) {
-            stacks = Math.min(5, stacks + 1);
-        } else {
-            stacks = 1;
-        }
-        data.putLong(KEY_CEASELESS_LAST_COMBAT, now);
-        data.putInt(KEY_CEASELESS_STACKS, stacks);
-        return stacks;
-    }
-
-    /** 49. 不停狩: 叠层副作用(5秒内连续战斗+1层, 上限5)。伤害 +5%/层 已迁 computeEventBonusPercent。 */
     private static void applyCeaselessHuntStack(LivingEntity attacker) {
         if (getMainHandEnchantmentLevel(attacker, ModEnchantments.CEASELESS_HUNT) > 0) {
-            updateCeaselessHunt(EntityDataStorage.getData(attacker), attacker.level().getGameTime());
+            IncomingDamageRules.updateHunt(EntityDataStorage.getData(attacker), attacker.level().getGameTime());
         }
     }
 
     // --- 50. "新太阳": 护腿, 光照越高伤害越高(15级+150%), 攻击点燃目标 ---
-    private static float applyNewSun(LivingEntity attacker, LivingEntity defender, float amount) {
-        if (getSlotEnchantmentLevel(attacker, ModEnchantments.NEW_SUN, EquipmentSlot.LEGS) <= 0) return amount;
+    private static void applyNewSun(LivingEntity attacker, LivingEntity defender) {
+        if (getSlotEnchantmentLevel(attacker, ModEnchantments.NEW_SUN, EquipmentSlot.LEGS) <= 0) return;
         defender.setRemainingFireTicks(Math.max(defender.getRemainingFireTicks(), 60)); // 点燃 3 秒
-        // 加伤部分已迁移到 bonus_damage 属性通道(见 tickNewSunBonus), 此处仅保留点燃副作用
-        return amount;
-    }
-
-    /** 新太阳: 每 tick 按所处光照把 +150%×(光/15) 写入 bonus_damage(加伤通道, percent 计算下沉 common)。 */
-    private static void tickNewSunBonus(Player player) {
-        addPercentBonus(player, NEW_SUN_BONUS_MODIFIER,
-                com.zhonz.moreenchantments.common.damage.TickBonusRules.newSun(EVENT_COND_CTX.levels, player));
-    }
-
-    // --- 51. 自缚者: 护腿(诅咒), 台阶-1 伤害-90% 移速-50% ---
-    private static void tickSelfBound(Player player, CompoundTag data) {
-        int level = getSlotEnchantmentLevel(player, ModEnchantments.SELF_BOUND, EquipmentSlot.LEGS);
-        int last = data.getInt("zhonz_self_bound_last");
-        if (level == last) return;
-        data.putInt("zhonz_self_bound_last", level);
-        setTransient(player, Attributes.STEP_HEIGHT, SELF_BOUND_STEP_MODIFIER,
-                level > 0 ? -1 : 0, AttributeModifier.Operation.ADD_VALUE);
-        // README.md:476「造成伤害减 90%」→ 独立乘区 bonus_damage(-0.9 => ×(1-0.9) = ×0.1,
-        // 与旧 ATTACK_DAMAGE MULT_TOTAL -0.9 完全等价)。诅咒不再经共享攻击伤害属性,
-        // 从而不会被属性模块面板/其他 mod 的伤害管线二次消费(README.md:7 同一承诺)。
-        addPercentBonus(player, SELF_BOUND_DAMAGE_MODIFIER, level > 0 ? -0.9 : 0);
-        setTransient(player, Attributes.MOVEMENT_SPEED, SELF_BOUND_MOVEMENT_MODIFIER,
-                level > 0 ? -0.5 : 0, AttributeModifier.Operation.ADD_MULTIPLIED_BASE);
-    }
-
-    // --- 52. 极速攀升: 靴子, 台阶+2, y越高增伤越高, y越低减伤越高 ---
-    private static void tickRapidAscent(Player player, CompoundTag data) {
-        int level = getSlotEnchantmentLevel(player, ModEnchantments.RAPID_ASCENT, EquipmentSlot.FEET);
-        int last = data.getInt("zhonz_rapid_ascent_last");
-        if (level == last) return;
-        data.putInt("zhonz_rapid_ascent_last", level);
-        setTransient(player, Attributes.STEP_HEIGHT, RAPID_ASCENT_STEP_MODIFIER,
-                level > 0 ? 2 : 0, AttributeModifier.Operation.ADD_VALUE);
-    }
-
-    /** 极速攀升: 攻击侧增伤 = y/100(y=20 → +20%), 写入 bonus_damage(percent 计算下沉 common)。受伤减半在事件内。 */
-    private static void tickRapidAscentBonus(Player player) {
-        addPercentBonus(player, RAPID_ASCENT_BONUS_MODIFIER,
-                com.zhonz.moreenchantments.common.damage.TickBonusRules.rapidAscent(EVENT_COND_CTX.levels, player));
+        // 加伤部分已迁移到 bonus_damage 属性通道(见 EquipmentAttributeEffects.tickBonuses), 此处仅保留点燃副作用
     }
 
     // --- 53. 加速的未来: 头盔, 增伤=闪避率×2, 攻速=闪避率 ---
@@ -1540,7 +1042,7 @@ public class ModEventHandlers {
     // ===================================================================
 
     // --- 54. 止步: 攻击使目标无法移动0.2秒; 对不移动目标伤害+40% ---
-    /** 54. 止步: 减速副作用(0.2s)。对不动目标伤害 +40% 已迁 computeEventBonusPercent。 */
+    /** 54. 止步: 减速副作用(0.2s)。对不动目标伤害 +40% 已迁 EventDamageConditions.computeBonusPercent。 */
     private static void applyHaltSlow(LivingEntity attacker, LivingEntity defender) {
         if (getMainHandEnchantmentLevel(attacker, ModEnchantments.HALT) <= 0) return;
         defender.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 4, 10, false, false));
@@ -1556,20 +1058,12 @@ public class ModEventHandlers {
         }
     }
 
-    /** 56. 惨白的午夜: 发光+易伤标记副作用。攻击伤害 +50% 已迁 computeEventBonusPercent。 */
+    /** 56. 惨白的午夜: 发光+易伤标记副作用。攻击伤害 +50% 已迁 EventDamageConditions.computeBonusPercent。 */
     private static void applyPaleMidnightMark(LivingEntity attacker, LivingEntity defender) {
         if (getSlotEnchantmentLevel(attacker, ModEnchantments.PALE_MIDNIGHT, EquipmentSlot.HEAD) <= 0) return;
         // 被攻击的敌人: 30 秒发光 + 易伤 30%
         defender.addEffect(new MobEffectInstance(MobEffects.GLOWING, 600, 0, false, false));
-        getEntityData(defender).putLong(KEY_PALE_VULN_UNTIL, defender.level().getGameTime() + 600);
-    }
-
-    // --- 57. "悲伤的红": 胸甲, 背包每有一格有物品增伤10% ---
-    // 已迁移: 增伤百分比累加到 bonus_damage 属性(见 tickSorrowfulRedBonus)。
-    /** 每 tick 把悲伤的红"背包每格+10%"写入 bonus_damage(percent 计算下沉 common)。 */
-    private static void tickSorrowfulRedBonus(Player player) {
-        addPercentBonus(player, SORROWFUL_RED_BONUS_MODIFIER,
-                com.zhonz.moreenchantments.common.damage.TickBonusRules.sorrowfulRed(EVENT_COND_CTX.levels, player));
+        IncomingDamageRules.markPale(getEntityData(defender), defender.level().getGameTime());
     }
 
     // --- 58. 苦难原色: 盔甲, 速度类属性低于默认则补回差额×2 ---
@@ -1591,7 +1085,7 @@ public class ModEventHandlers {
         applyPrimal(player, ALObjects.Attributes.DRAW_SPEED, PRIMAL_DRAW_MODIFIER);
     }
 
-    private static void applyPrimal(Player player, net.minecraft.core.Holder<net.minecraft.world.entity.ai.attributes.Attribute> attr, ResourceLocation id) {
+    private static void applyPrimal(Player player, Holder<Attribute> attr, ResourceLocation id) {
         var instance = player.getAttribute(attr);
         if (instance == null) return;
         double base = instance.getBaseValue();
@@ -1607,226 +1101,18 @@ public class ModEventHandlers {
         }
     }
 
-    // --- 60. "奢侈的希望": 盔甲, 满血受伤+50%; 低于满血 50%穿甲+20%幸运 ---
-    private static void tickLuxuriousHope(Player player, CompoundTag data) {
-        // 60. 奢侈的希望: 50%穿甲 + 20%幸运仅在"血量低于满血"时生效(满血时改为受伤+50%, 见 refreshIncomingAggregate)
-        boolean active = getEnchantmentLevel(player, ModEnchantments.LUXURIOUS_HOPE) > 0
-                && player.getHealth() < player.getMaxHealth();
-        int last = data.getInt("zhonz_luxurious_last");
-        int now = active ? 1 : 0;
-        if (now == last) return;
-        data.putInt("zhonz_luxurious_last", now);
-        if (now == 0) {
-            removeModifier(player, ALObjects.Attributes.ARMOR_PIERCE, LUXURIOUS_PIERCE_MODIFIER);
-            removeModifier(player, Attributes.LUCK, LUXURIOUS_LUCK_MODIFIER);
-            return;
-        }
-        setTransient(player, ALObjects.Attributes.ARMOR_PIERCE, LUXURIOUS_PIERCE_MODIFIER,
-                0.5, AttributeModifier.Operation.ADD_VALUE);
-        setTransient(player, Attributes.LUCK, LUXURIOUS_LUCK_MODIFIER,
-                0.2, AttributeModifier.Operation.ADD_VALUE);
-    }
-
     // --- 61. 嗜光: 头盔, 光照>0 持续回饱食度 ---
     private static void tickPhotophile(Player player, int tickCount) {
+        if (tickCount % 40 != 0) return;
         if (getSlotEnchantmentLevel(player, ModEnchantments.PHOTOPHILE, EquipmentSlot.HEAD) <= 0) return;
-        if (player.level().getMaxLocalRawBrightness(player.blockPosition()) > 0 && tickCount % 40 == 0) {
+        if (player.level().getMaxLocalRawBrightness(player.blockPosition()) > 0) {
             player.addEffect(new MobEffectInstance(MobEffects.SATURATION, 40, 0, false, false));
         }
     }
 
-    // --- 62. 畏光: 头盔, 光照>0 移速-20%; 光照=0 移速+50%攻速+30% ---
-    private static void tickPhotophobe(Player player, CompoundTag data) {
-        int level = getSlotEnchantmentLevel(player, ModEnchantments.PHOTOPHOBE, EquipmentSlot.HEAD);
-        int light = player.level().getMaxLocalRawBrightness(player.blockPosition());
-        int mode = level > 0 ? (light > 0 ? 1 : 2) : 0;
-        int last = data.getInt("zhonz_photophobe_last");
-        if (mode == last) return;
-        data.putInt("zhonz_photophobe_last", mode);
-        if (mode == 1) {
-            setTransient(player, Attributes.MOVEMENT_SPEED, PHOTOPHOBE_MOVE_MODIFIER, -0.2, AttributeModifier.Operation.ADD_MULTIPLIED_BASE);
-            removeModifier(player, Attributes.ATTACK_SPEED, PHOTOPHOBE_ATTACK_SPEED_MODIFIER);
-        } else if (mode == 2) {
-            setTransient(player, Attributes.MOVEMENT_SPEED, PHOTOPHOBE_MOVE_MODIFIER, 0.5, AttributeModifier.Operation.ADD_MULTIPLIED_BASE);
-            setTransient(player, Attributes.ATTACK_SPEED, PHOTOPHOBE_ATTACK_SPEED_MODIFIER, 0.3, AttributeModifier.Operation.ADD_MULTIPLIED_BASE);
-        } else {
-            removeModifier(player, Attributes.MOVEMENT_SPEED, PHOTOPHOBE_MOVE_MODIFIER);
-            removeModifier(player, Attributes.ATTACK_SPEED, PHOTOPHOBE_ATTACK_SPEED_MODIFIER);
-        }
-    }
-
-    // --- 63. 礼仪: 盔甲, 每件+5%闪避+20%攻速 ---
-    private static void tickEtiquette(Player player, CompoundTag data) {
-        int count = 0;
-        for (EquipmentSlot slot : new EquipmentSlot[]{EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET}) {
-            if (getSlotEnchantmentLevel(player, ModEnchantments.ETIQUETTE, slot) > 0) count++;
-        }
-        int last = data.getInt("zhonz_etiquette_last");
-        if (count == last) return;
-        data.putInt("zhonz_etiquette_last", count);
-        setTransient(player, ALObjects.Attributes.DODGE_CHANCE, ETIQUETTE_DODGE_MODIFIER,
-                count * 0.05, AttributeModifier.Operation.ADD_VALUE);
-        setTransient(player, Attributes.ATTACK_SPEED, ETIQUETTE_ATTACK_SPEED_MODIFIER,
-                count * 0.2, AttributeModifier.Operation.ADD_MULTIPLIED_BASE);
-    }
-
-    // --- 64. 敷衍: 诅咒, 背包每有一件带此诅咒, 移速/攻速/挖掘/蓄力-20% ---
-    private static void tickPerfunctory(Player player, CompoundTag data) {
-        // 数"背包内**带诅咒附魔**的物品数"(每件物品最多计 1 次, 与文档口径一致):
-        // 文档: 背包内每有一个物品带此诅咒, 移速/攻速/挖掘/蓄力 -20%。
-        // 判定用 minecraft:curse 标签(1.21 无 Enchantment.isCurse(); 诅咒色同源该标签, 见 getFullname)。
-        int count = 0;
-        for (int i = 0; i < player.getInventory().getContainerSize(); i++) {
-            ItemStack stack = player.getInventory().getItem(i);
-            if (!stack.isEmpty() && zhonz$hasCurseEnchant(stack)) count++;
-        }
-        int last = data.getInt("zhonz_perfunctory_last");
-        if (count == last) return;
-        data.putInt("zhonz_perfunctory_last", count);
-        double mult = -0.2 * count;
-        setTransient(player, Attributes.MOVEMENT_SPEED, PERFUNCTORY_MOVE_MODIFIER, mult, AttributeModifier.Operation.ADD_MULTIPLIED_BASE);
-        setTransient(player, Attributes.ATTACK_SPEED, PERFUNCTORY_ATTACK_SPEED_MODIFIER, mult, AttributeModifier.Operation.ADD_MULTIPLIED_BASE);
-        setTransient(player, ALObjects.Attributes.MINING_SPEED, PERFUNCTORY_MINING_MODIFIER, mult, AttributeModifier.Operation.ADD_MULTIPLIED_BASE);
-        setTransient(player, ALObjects.Attributes.DRAW_SPEED, PERFUNCTORY_DRAW_MODIFIER, mult, AttributeModifier.Operation.ADD_MULTIPLIED_BASE);
-    }
-
-    // --- 65-67. 暴击五件套: 沉默沉入沉渊/狂热撕咬光芒/噤声击坠天堂(+热烈/自私在下方各自 tick) ---
-
-    /**
-     * 套装联动判定: 六槽位(护甲四件+正副手)中是否存在<b>除 {@code selfId} 以外</b>的套装附魔。
-     * 口径见 {@link EnchantSetPieces}(用户确认: 任意"其他"一件即可, 不要求齐全)。
-     */
-    private static boolean hasSetOtherPiece(LivingEntity entity, String selfId) {
-        return EnchantSetPieces.hasOtherPiece(entity, selfId, ModEventHandlers::platformSetLevel);
-    }
-
-    /** 平台层: 某槽位上指定附魔 id 的等级(1.21 经 Holder 解析)。 */
-    private static int platformSetLevel(LivingEntity entity, String enchantId, EquipmentSlot slot) {
-        ItemStack stack = entity.getItemBySlot(slot);
-        if (stack.isEmpty()) return 0;
-        ResourceKey<Enchantment> key = switch (enchantId) {
-            case EnchantIds.SILENCE_IN_DEPTHS -> ModEnchantments.SILENCE_IN_DEPTHS;
-            case EnchantIds.FRENZIED_BITE -> ModEnchantments.FRENZIED_BITE;
-            case EnchantIds.SILENCED_HEAVENFALL -> ModEnchantments.SILENCED_HEAVENFALL;
-            case EnchantIds.FERVENT_SINCERE_HOPE -> ModEnchantments.FERVENT_SINCERE_HOPE;
-            case EnchantIds.SELFISH_CLEAR_SKY -> ModEnchantments.SELFISH_CLEAR_SKY;
-            default -> null;
-        };
-        if (key == null) return 0;
-        Holder<Enchantment> holder = ModEnchantments.getHolderOrNull(key);
-        return holder == null ? 0 : stack.getEnchantmentLevel(holder);
-    }
-
-    private static void tickCritWeapons(Player player, CompoundTag data) {
-        ItemStack weapon = player.getMainHandItem();
-        boolean silence = weapon.getEnchantmentLevel(ModEnchantments.getHolder(ModEnchantments.SILENCE_IN_DEPTHS)) > 0;
-        boolean frenzied = weapon.getEnchantmentLevel(ModEnchantments.getHolder(ModEnchantments.FRENZIED_BITE)) > 0;
-        boolean heavenfall = weapon.getEnchantmentLevel(ModEnchantments.getHolder(ModEnchantments.SILENCED_HEAVENFALL)) > 0;
-
-        // 套装联动: 各附魔各自判定"除自己以外的其他套装附魔是否在身"(六槽位)
-        boolean silenceCombo = silence && hasSetOtherPiece(player, EnchantIds.SILENCE_IN_DEPTHS);
-        boolean frenziedCombo = frenzied && hasSetOtherPiece(player, EnchantIds.FRENZIED_BITE);
-        boolean heavenfallCombo = heavenfall && hasSetOtherPiece(player, EnchantIds.SILENCED_HEAVENFALL);
-
-        // 沉默沉入沉渊: 暴击率 = 最大生命×2% (套装联动时×4%)
-        double maxHp = player.getAttributeValue(Attributes.MAX_HEALTH);
-        double critChance = silence ? maxHp * 0.02 * (silenceCombo ? 2 : 1) : 0;
-        setTransient(player, ALObjects.Attributes.CRIT_CHANCE, SILENCE_CRIT_CHANCE_MODIFIER,
-                critChance, AttributeModifier.Operation.ADD_VALUE);
-
-        // 狂热撕咬光芒: 暴击伤害 = 攻速 (联动时×2)
-        double attackSpeed = player.getAttributeValue(Attributes.ATTACK_SPEED);
-        double critDamage1 = frenzied ? attackSpeed * (frenziedCombo ? 2 : 1) : 0;
-        setTransient(player, ALObjects.Attributes.CRIT_DAMAGE, FRENZIED_CRIT_DAMAGE_MODIFIER,
-                critDamage1, AttributeModifier.Operation.ADD_MULTIPLIED_BASE);
-
-        // 噤声击坠天堂: 暴击伤害+增伤 = 暴击率 (联动时×2) —— 暴击伤害走 Apothic CRIT_DAMAGE 属性,
-        // 增伤走本模组独立乘区 bonus_damage(不再写共享 ATTACK_DAMAGE, 见 apex 处注)。
-        double critChanceValue = player.getAttributeValue(ALObjects.Attributes.CRIT_CHANCE);
-        double critDamage2 = heavenfall ? critChanceValue * (heavenfallCombo ? 2 : 1) : 0;
-        setTransient(player, ALObjects.Attributes.CRIT_DAMAGE, HEAVENFALL_CRIT_DAMAGE_MODIFIER,
-                critDamage2, AttributeModifier.Operation.ADD_MULTIPLIED_BASE);
-        // README.md:602「获得等同于暴击率的...增伤」→ bonus_damage; 数值等价: ×(1+暴击率×(联动?2:1))
-        addPercentBonus(player, HEAVENFALL_DAMAGE_MODIFIER,
-                heavenfall ? critChanceValue * (heavenfallCombo ? 2 : 1) : 0);
-
-        // 73. 雪的伤: 文档/README(README.md:648, ENCHANTMENTS.md:485)「在雪天造成的**冰霜伤害暴击伤害增加 50%**」。
-        // 注意 ENCHANTMENTS.md:488 的实现注记写的是"最终伤害 ×1.5", 那是错的(README 为最终解释),
-        // 故此处走 Apothic 的 CRIT_DAMAGE 通道(+50% ADD_MULTIPLIED_BASE, 相对基础 1.5 倍 => 2.25 倍),
-        // 事件乘伤里不再保留雪天项(computeConditionalMultiplier)。
-        // 冰霜条件: 雪的伤持有者的攻击已被 WeepingFireHelper 转成 frost(is_freezing), 天然成立。
-        // 必须由 tick 常驻维护 —— Apothic 在 LivingIncomingDamageEvent(HIGH)读该属性掷暴击,
-        // 伤害事件内临时写入来不及(与上面两个暴伤附魔同一口径)。
-        boolean snowWound = weapon.getEnchantmentLevel(ModEnchantments.getHolder(ModEnchantments.SNOW_WOUND)) > 0;
-        boolean snowWeather = snowWound && com.zhonz.moreenchantments.common.damage.EventDamageConditions.isSnowWeather(player);
-        setTransient(player, ALObjects.Attributes.CRIT_DAMAGE, SNOW_WOUND_CRIT_DAMAGE_MODIFIER,
-                snowWeather ? 0.5 : 0, AttributeModifier.Operation.ADD_MULTIPLIED_BASE);
-    }
-
-    // --- 91. 自私澄澈天光: 受治疗量在最终生效时吃暴击率×暴击伤害(套装时另吃增伤) ---
-    private static void tickSelfishClearSky(Player player) {
-        boolean hasSelfish = getSlotEnchantmentLevel(player, ModEnchantments.SELFISH_CLEAR_SKY, EquipmentSlot.CHEST) > 0;
-        if (!hasSelfish) {
-            removeModifier(player, ALObjects.Attributes.HEALING_RECEIVED, SELFISH_HEALING_MODIFIER);
-            return;
-        }
-        // 暴击收益: 受治疗量 ×(1 + 暴击率 × 暴击伤害)
-        double critChance = player.getAttributeValue(ALObjects.Attributes.CRIT_CHANCE);
-        double critDamage = player.getAttributeValue(ALObjects.Attributes.CRIT_DAMAGE);
-        double mult = critChance * critDamage;
-        // 套装联动: 同时吃到增伤(统一增伤通道的 damage_multiplier × (1+bonus_damage))
-        if (hasSetOtherPiece(player, EnchantIds.SELFISH_CLEAR_SKY)) {
-            double bonus = player.getAttributeValue(com.zhonz.moreenchantments.attribute.ZhonzAttributes.BONUS_DAMAGE);
-            double dmgMult = player.getAttributeValue(com.zhonz.moreenchantments.attribute.ZhonzAttributes.DAMAGE_MULTIPLIER);
-            mult *= dmgMult * (1.0 + bonus);
-        }
-        setTransient(player, ALObjects.Attributes.HEALING_RECEIVED, SELFISH_HEALING_MODIFIER,
-                mult, AttributeModifier.Operation.ADD_MULTIPLIED_BASE);
-    }
-
-    // --- 90. 热烈诚挚希望: 溢出治疗转临时生命(黄心) ---
-    /**
-     * 溢出治疗 → 临时生命。口径: 治疗量超过"缺失生命"的部分转为吸收值(黄心)。
-     * 上限为最大生命值的 100%; 六槽位存在其他套装附魔时取消上限。
-     *
-     * <p>实现要点: 吸收值必须由「伤害吸收」效果承载 —— 原版 {@code LivingEntity.tick}
-     * 在没有该效果时会把吸收值重置为 0(原版不死图腾同样给自己挂 ABSORPTION)。
-     * 效果等级按当前吸收量换算(每级 4 点), 时长 30 秒即"每次获得刷新持续时间"。
-     */
     @SubscribeEvent
     public static void onFerventOverheal(LivingHealEvent event) {
-        LivingEntity entity = event.getEntity();
-        if (entity.level().isClientSide()) return;
-        if (getSlotEnchantmentLevel(entity, ModEnchantments.FERVENT_SINCERE_HOPE, EquipmentSlot.CHEST) <= 0) return;
-
-        float amount = event.getAmount();
-        if (amount <= 0) return;
-        float missing = entity.getMaxHealth() - entity.getHealth();
-        float overflow = amount - missing;
-        if (overflow <= 0) return;
-
-        boolean setBonus = hasSetOtherPiece(entity, EnchantIds.FERVENT_SINCERE_HOPE);
-        double cap = setBonus ? Double.MAX_VALUE : entity.getMaxHealth();
-        double absorp = entity.getAbsorptionAmount();
-        double room = cap - absorp;
-        if (room > 0) {
-            double gained = Math.min(overflow, room);
-            double target = absorp + gained;
-            // 每级提供 4 点吸收, 向上取整保证 >= target
-            int amplifier = Math.max(0, (int) Math.ceil(target / 4.0) - 1);
-            entity.addEffect(new MobEffectInstance(MobEffects.ABSORPTION, FERVENT_ABSORPTION_TICKS,
-                    amplifier, false, false, false));
-            entity.setAbsorptionAmount((float) target);
-            if (LOGGER.isDebugEnabled()) {
-                LOGGER.debug("[FerventHope] overflow={} -> absorption={} (amplifier={}, capRemoved={})",
-                        overflow, target, amplifier, setBonus);
-            }
-        }
-
-        // 只有"缺失生命"那部分真正治疗; 溢出部分已转临时生命
-        float heal = Math.min(amount, missing);
-        event.setAmount(heal > 0 ? heal : 0.0f);
-        if (heal <= 0) event.setCanceled(true);
+        CriticalSetEffects.onHeal(event);
     }
 
     // --- 68. "?!合合!?": 挖掘工具, 主手自动合成背包矿物块 ---
@@ -1932,8 +1218,8 @@ public class ModEventHandlers {
 
     // --- 70. 花圃: 靴子, 附近3-4格随机生成花 ---
     private static void tickFlowerBed(Player player, int tickCount) {
-        if (getSlotEnchantmentLevel(player, ModEnchantments.FLOWER_BED, EquipmentSlot.FEET) <= 0) return;
         if (tickCount % 60 != 0) return;
+        if (getSlotEnchantmentLevel(player, ModEnchantments.FLOWER_BED, EquipmentSlot.FEET) <= 0) return;
         if (!(player.level() instanceof ServerLevel sl)) return;
         net.minecraft.world.level.block.Block[] flowers = {
                 net.minecraft.world.level.block.Blocks.DANDELION, net.minecraft.world.level.block.Blocks.POPPY,
@@ -1976,84 +1262,6 @@ public class ModEventHandlers {
         if (player.isSleeping()) {
             player.addEffect(new MobEffectInstance(MobEffects.CONFUSION, 60, 0, false, false));
         }
-    }
-
-    // --- 72. 金酒之杯: 背包(含潜影盒)每绿宝石攻速+2% ---
-    private static void tickGoldWineCup(Player player, CompoundTag data) {
-        if (getEnchantmentLevel(player, ModEnchantments.GOLD_WINE_CUP) <= 0) {
-            if (data.getInt("zhonz_gold_wine_last") != 0) {
-                removeModifier(player, Attributes.ATTACK_SPEED, GOLD_WINE_CUP_ATTACK_SPEED_MODIFIER);
-                data.putInt("zhonz_gold_wine_last", 0);
-            }
-            return;
-        }
-        int emeralds = 0;
-        for (int i = 0; i < player.getInventory().getContainerSize(); i++) {
-            ItemStack stack = player.getInventory().getItem(i);
-            if (stack.isEmpty()) continue;
-            if (stack.is(Items.EMERALD)) {
-                emeralds += stack.getCount();
-            }
-            // 潜影盒内绿宝石
-            net.minecraft.world.item.component.ItemContainerContents contents =
-                    stack.getOrDefault(DataComponents.CONTAINER, net.minecraft.world.item.component.ItemContainerContents.EMPTY);
-            for (ItemStack inner : contents.nonEmptyItems()) {
-                if (inner.is(Items.EMERALD)) emeralds += inner.getCount();
-            }
-        }
-        int last = data.getInt("zhonz_gold_wine_last");
-        if (emeralds == last) return;
-        data.putInt("zhonz_gold_wine_last", emeralds);
-        setTransient(player, Attributes.ATTACK_SPEED, GOLD_WINE_CUP_ATTACK_SPEED_MODIFIER,
-                emeralds * 0.02, AttributeModifier.Operation.ADD_MULTIPLIED_BASE);
-    }
-
-    // ===================================================================
-    // 测试辅助: 手动应用所有 tick 属性类附魔效果(供 /zhonztest testall 使用,
-    // 因为 FakePlayer 不参与正常实体 tick)
-    // ===================================================================
-    public static void applyTickAttributeEffects(Player player) {
-        CompoundTag data = getEntityData(player);
-        tickApex(player, data);
-        tickCorneredBeast(player, data);
-        tickViolentPulse(player, data);
-        tickFleetFootsteps(player, data);
-        tickSelfBound(player, data);
-        tickRapidAscent(player, data);
-        tickAcceleratedFuture(player, data);
-        tickSupremeArt(player, data);
-        tickDivineCurse(player, data, player.tickCount);
-        tickPrimalSuffering(player, data);
-        tickLuxuriousHope(player, data);
-        tickPhotophobe(player, data);
-        tickEtiquette(player, data);
-        tickPerfunctory(player, data);
-        tickCritWeapons(player, data);
-        tickGoldWineCup(player, data);
-        // 73-89 属性类(测试假玩家直接调用 applyTickAttributeEffects 时也应刷新)
-        tickKeenWill(player, data, player.tickCount);
-        tickSharpen(player);
-        tickHyperthymesia(player);
-        tickSojourner(player);
-        tickSorrowfulRedBonus(player);
-        tickNewSunBonus(player);
-        tickRapidAscentBonus(player);
-        // 90/91: 受治疗侧(自私澄澈天光的治疗暴击加成)
-        tickSelfishClearSky(player);
-        refreshDamageMultiplierAggregate(player);
-    }
-
-    /**
-     * 该物品是否带任意<b>诅咒附魔</b>(用于「敷衍」按诅咒件数扣属性)。
-     *
-     * <p>判定即"本模组的诅咒附魔清单"(与 {@code data/minecraft/tags/enchantment/curse.json}
-     * 保持同步 —— 那三个正是附魔名渲染为红色的附魔)。直接按 id 查比取标签 HolderSet 更省事且等价。
-     * 每件物品最多计 1 次(与文档"每有一个物品带此诅咒"口径一致)。
-     */
-    private static boolean zhonz$hasCurseEnchant(ItemStack stack) {
-        return stack.getEnchantmentLevel(ModEnchantments.getHolder(ModEnchantments.DIVINE_CURSE)) > 0
-                || stack.getEnchantmentLevel(ModEnchantments.getHolder(ModEnchantments.SELF_BOUND)) > 0
-                || stack.getEnchantmentLevel(ModEnchantments.getHolder(ModEnchantments.PERFUNCTORY)) > 0;
     }
 
     // ===================================================================
@@ -2112,7 +1320,7 @@ public class ModEventHandlers {
      * 5. 深海的供养: 盾牌侧回血 —— 文档 #5(ENCHANTMENTS.md:40, README.md:68)
      * 「受伤**或盾牌扛伤时**恢复生命上限 5%/10%/20% 的血量」。
      *
-     * <p>受伤侧见 {@link #applyDeepSeasGrace}(LivingDamageEvent.Pre); 这一侧必须真的"扛住了一次伤害",
+     * <p>受伤侧见 {@link #onDeepSeasGraceDamage}(LivingDamageEvent.Post); 这一侧必须真的"扛住了一次伤害",
      * 故只能挂在盾挡事件上。完全挡下时原版不会再触发 LivingDamageEvent, 因此不会与受伤侧重复回血;
      * 部分格挡(既有格挡又有残余伤害)会两侧各触发一次, 属文档"受伤或扛伤"的并集语义。
      */
@@ -2120,6 +1328,10 @@ public class ModEventHandlers {
         LivingEntity defender = event.getEntity();
         if (defender.level().isClientSide()) return;
         if (!event.getBlocked()) return;
+        applyDeepSeasGrace(defender);
+    }
+
+    private static void applyDeepSeasGrace(LivingEntity defender) {
         int level = getEnchantmentLevel(defender, ModEnchantments.DEEP_SEAS_GRACE);
         if (level <= 0) return;
         float healRatio = level == 1 ? 0.05f : (level == 2 ? 0.10f : 0.20f);
@@ -2348,7 +1560,19 @@ public class ModEventHandlers {
     }
 
     // ===================================================================
-    // EntityTickEvent - 83. 庄严哀悼: 远程投射物拖出白色与黑色粒子
+    // EntityTickEvent - 非玩家战斗计时与投射物
+    // ===================================================================
+
+    @SubscribeEvent
+    public static void onLivingTick(net.neoforged.neoforge.event.tick.EntityTickEvent.Post event) {
+        if (event.getEntity() instanceof LivingEntity target && !(target instanceof Player)
+                && !target.level().isClientSide()) {
+            TimedCombatEffects.tick(target);
+        }
+    }
+
+    // ===================================================================
+    // 83. 庄严哀悼: 远程投射物拖出白色与黑色粒子
     // ===================================================================
 
     /**
@@ -2381,59 +1605,76 @@ public class ModEventHandlers {
         Player player = event.getEntity();
         if (player.level().isClientSide()) return;
 
+        TimedCombatEffects.tick(player);
+        runPlayerTick(player, true);
+    }
+
+    /** FakePlayer 不参与常规 tick。与正式路径共用属性顺序，跳过世界交互、物品损耗和药水效果。 */
+    public static void applyTickAttributeEffects(Player player) {
+        runPlayerTick(player, false);
+    }
+
+    private static void runPlayerTick(Player player, boolean live) {
         CompoundTag data = player.getPersistentData();
         int tickCount = player.tickCount;
+        if (live) {
+            tickScavenger(player);
+            tickDeepSeasGrace(player, tickCount);
+            tickLiberator(player, data);
+        }
+        EquipmentAttributeEffects.tickSupremeArt(player);
+        if (live) {
+            tickThePure(player);
+            tickCrimsonHellfire(player, tickCount);
+            tickProphetsCall(player, tickCount);
+            tickFoolsMask(player, data, tickCount);
+            tickHang(player, tickCount);
+            tickFishball(player, tickCount);
+        }
+        EquipmentAttributeEffects.tickDivineCurse(player, live && tickCount % 20 == 0);
+        if (live) {
+            tickExplosiveDawn(player);
+            tickMustOpenPath(player, tickCount);
+            tickIncompleteForeknowledge(player, tickCount);
+            tickEmergencyRescue(player, data);
+        }
 
-        tickScavenger(player);
-        tickDeepSeasGrace(player, tickCount);
-        tickLiberator(player, data);
-        tickSupremeArt(player, data);
-        tickThePure(player);
-        tickCrimsonHellfire(player, tickCount);
-        tickProphetsCall(player, tickCount);
-        tickFoolsMask(player, data, tickCount);
-        tickHang(player, tickCount);
-        tickFishball(player, tickCount);
-        tickDivineCurse(player, data, tickCount);
-        tickExplosiveDawn(player);
-        tickMustOpenPath(player, tickCount);
-        tickIncompleteForeknowledge(player, tickCount);
-        tickEmergencyRescue(player, data);
-        tickFleetFootsteps(player, data);
-        tickApex(player, data);
-        tickCorneredBeast(player, data);
-        tickViolentPulse(player, data);
-        tickPatience(player, data, tickCount);
-        tickSelfBound(player, data);
-        tickRapidAscent(player, data);
+        EquipmentAttributeEffects.tickFleetFootsteps(player);
+        EquipmentAttributeEffects.tickApex(player);
+        EquipmentAttributeEffects.tickCorneredBeast(player);
+        EquipmentAttributeEffects.tickViolentPulse(player);
+        if (live) tickPatience(player, data, tickCount);
+        EquipmentAttributeEffects.tickSelfBound(player);
+        EquipmentAttributeEffects.tickRapidAscent(player);
         tickAcceleratedFuture(player, data);
-        tickPaleMidnight(player, tickCount);
+        if (live) tickPaleMidnight(player, tickCount);
         tickPrimalSuffering(player, data);
-        tickLuxuriousHope(player, data);
-        tickPhotophile(player, tickCount);
-        tickPhotophobe(player, data);
-        tickEtiquette(player, data);
-        tickPerfunctory(player, data);
-        tickCritWeapons(player, data);
-        tickSelfishClearSky(player);
-        tickAutoMerge(player, tickCount);
-        tickFlowerBed(player, tickCount);
-        tickHalo(player, tickCount);
-        tickGoldWineCup(player, data);
-        tickBoneBreakRevert(player, data);
-        // --- 73-89 per-tick ---
+        EquipmentAttributeEffects.tickLuxuriousHope(player);
+        if (live) tickPhotophile(player, tickCount);
+        EquipmentAttributeEffects.tickPhotophobe(player);
+        EquipmentAttributeEffects.tickEtiquette(player);
+        EquipmentAttributeEffects.tickPerfunctory(player);
+        CriticalSetEffects.tick(player);
+
+        if (live) {
+            tickAutoMerge(player, tickCount);
+            tickFlowerBed(player, tickCount);
+            tickHalo(player, tickCount);
+        }
+        EquipmentAttributeEffects.tickGoldWineCup(player);
+        if (live) tickBoneBreakRevert(player, data);
         tickKeenWill(player, data, tickCount);
         tickSharpen(player);
         tickHyperthymesia(player);
-        tickEternalStanding(player);
-        tickSolemnMourning(player);
-        tickShatter(player, data, tickCount);
-        tickSojourner(player);
-        tickSorrowfulRedBonus(player);
-        tickNewSunBonus(player);
-        tickRapidAscentBonus(player);
-        refreshDamageMultiplierAggregate(player);
-        tickCooldownsAndCleanup(player, data, tickCount);
+        if (live) {
+            tickEternalStanding(player);
+            tickSolemnMourning(player);
+            tickShatter(player, data, tickCount);
+        }
+        tickSojourner(player, live);
+        EquipmentAttributeEffects.tickBonuses(player);
+        DamageSettlement.refreshAttack(EVENT_COND_CTX, player);
+        if (live) tickCooldownsAndCleanup(player, data);
     }
 
     private static void tickScavenger(Player player) {
@@ -2467,28 +1708,6 @@ public class ModEventHandlers {
         if (data.getLong(KEY_LIBERATOR_LAST_ATTACK) == 0L) {
             data.putLong(KEY_LIBERATOR_LAST_ATTACK, player.level().getGameTime());
         }
-    }
-
-    private static void tickSupremeArt(Player player, CompoundTag data) {
-        // 至高之术仅在主手持武器时生效(all_weapon, slots mainhand)
-        int level = getMainHandEnchantmentLevel(player, ModEnchantments.SUPREME_ART);
-        // 加伤 +20%/级 → bonus_damage 通道(percent 计算下沉 common); 每 tick 刷新以响应装卸
-        addPercentBonus(player, SUPREME_ART_BONUS_MODIFIER,
-                com.zhonz.moreenchantments.common.damage.TickBonusRules.supremeArt(EVENT_COND_CTX.levels, player));
-
-        int last = data.getInt(KEY_SUPREME_ART_LAST_LEVEL);
-        if (level == last) return;
-        data.putInt(KEY_SUPREME_ART_LAST_LEVEL, level);
-
-        double rangeBonus = level * 2.0;
-        double speedBonus = 0.3 * level;
-
-        setTransient(player, Attributes.ENTITY_INTERACTION_RANGE, SUPREME_ART_RANGE_MODIFIER,
-                level > 0 ? rangeBonus : 0, AttributeModifier.Operation.ADD_VALUE);
-        setTransient(player, Attributes.BLOCK_INTERACTION_RANGE, SUPREME_ART_RANGE_MODIFIER,
-                level > 0 ? rangeBonus : 0, AttributeModifier.Operation.ADD_VALUE);
-        setTransient(player, Attributes.ATTACK_SPEED, SUPREME_ART_ATTACK_SPEED_MODIFIER,
-                level > 0 ? speedBonus : 0, AttributeModifier.Operation.ADD_MULTIPLIED_BASE);
     }
 
     private static void tickThePure(Player player) {
@@ -2526,9 +1745,7 @@ public class ModEventHandlers {
 
         for (Monster hostile : hostiles) {
             hostile.addEffect(new MobEffectInstance(MobEffects.GLOWING, 80, 0));
-            CompoundTag hostileData = getEntityData(hostile);
-            hostileData.putBoolean(KEY_PROPHETS_CALL_ACTIVE, true);
-            hostileData.putLong(KEY_PROPHETS_CALL_UNTIL, player.level().getGameTime() + 80);
+            IncomingDamageRules.markProphet(getEntityData(hostile), player.level().getGameTime());
         }
         if (tickCount % 40 == 0) {
             player.displayClientMessage(
@@ -2556,7 +1773,7 @@ public class ModEventHandlers {
 
     @SuppressWarnings("deprecation")
     private static void tickHang(Player player, int tickCount) {
-        if (!hasEnchantmentInInventory(player, ModEnchantments.HANG)) {
+        if (!WeepingFireHelper.hasHangInInventory(player)) {
             // Strip granted flight if the player no longer carries Hang
             if (player.isCreative() || player.isSpectator()) return;
             // mayfly is marked @Deprecated in 1.21.1 but is still the only field that gates player flight.
@@ -2627,52 +1844,6 @@ public class ModEventHandlers {
                         absorb, currentDamage - absorb, fishballStack.getDamageValue());
             }
         }
-    }
-
-    private static void tickDivineCurse(Player player, CompoundTag data, int tickCount) {
-        int level = getEnchantmentLevel(player, ModEnchantments.DIVINE_CURSE);
-
-        // Re-apply attribute modifiers only on level transitions (cheap)
-        int last = data.getInt(KEY_DIVINE_CURSE_LAST_LEVEL);
-        if (level != last) {
-            data.putInt(KEY_DIVINE_CURSE_LAST_LEVEL, level);
-            double mult = level > 0 ? -0.5 : 0;
-            setTransient(player, Attributes.ENTITY_INTERACTION_RANGE, DIVINE_CURSE_RANGE_MODIFIER,
-                    mult, AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL);
-            setTransient(player, Attributes.BLOCK_INTERACTION_RANGE, DIVINE_CURSE_BLOCK_RANGE_MODIFIER,
-                    mult, AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL);
-            // 神咒保留在 ATTACK_DAMAGE 上(唯一保留的伤害类诅咒): README.md:276 与 ENCHANTMENTS.md:167
-            // 的原话是「**攻击伤害**...减半」, 且 ENCHANTMENTS.md:638 的跨版本属性表明列 `attack_damage` -50% ——
-            // 文档指定的是"攻击伤害属性本身"(属性面板语义), 不是 apex/自缚者那种「造成伤害」乘区,
-            // 故按文档保留; 与「增伤只参与最后结算」不冲突(它本来就是属性型诅咒)。
-            setTransient(player, Attributes.ATTACK_DAMAGE, DIVINE_CURSE_DAMAGE_MODIFIER,
-                    mult, AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL);
-            setTransient(player, Attributes.ATTACK_SPEED, DIVINE_CURSE_ATTACK_SPEED_MODIFIER,
-                    mult, AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL);
-            // Apothic Attributes 接入: 挖掘速度/蓄力速度减半,冷却时间翻倍
-            setTransient(player, ALObjects.Attributes.MINING_SPEED, DIVINE_CURSE_MINING_MODIFIER,
-                    mult, AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL);
-            setTransient(player, ALObjects.Attributes.DRAW_SPEED, DIVINE_CURSE_DRAW_MODIFIER,
-                    mult, AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL);
-            // 冷却翻倍 = 冷却缩减 -100%
-            setTransient(player, ALObjects.Attributes.COOLDOWN_REDUCTION, DIVINE_CURSE_COOLDOWN_MODIFIER,
-                    mult * 2.0, AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL);
-        }
-        if (level <= 0) return;
-
-        // 1% durability loss per second on items with the curse
-        if (tickCount % 20 == 0) {
-            for (EquipmentSlot slot : EquipmentSlot.values()) {
-                ItemStack stack = player.getItemBySlot(slot);
-                if (hasDivineCurse(stack) && stack.isDamageableItem()) {
-                    int durabilityToRemove = Math.max(1, (stack.getMaxDamage() - stack.getDamageValue()) / 100);
-                    stack.hurtAndBreak(durabilityToRemove, player, slot);
-                }
-            }
-        }
-        // 注意: 攻击伤害/攻击速度/触摸范围/挖掘速度/蓄力速度/冷却时间均已由属性修饰实现,
-        // 不再叠加 Weakness/DigSlowdown 等状态近似效果(避免双重削弱)。
-        // "可破坏方块硬度减半"由 BlockBreakMixin / DivineCurseBlockBreakMixin 实现。
     }
 
     private static void tickExplosiveDawn(Player player) {
@@ -2784,40 +1955,16 @@ public class ModEventHandlers {
         }
     }
 
-    private static void tickCooldownsAndCleanup(Player player, CompoundTag data, int tickCount) {
+    private static void tickCooldownsAndCleanup(Player player, CompoundTag data) {
         tickCooldown(data, KEY_EMERGENCY_RESCUE_CD);
         tickCooldown(data, KEY_MUST_OPEN_PATH_CD);
 
-        // Expire the Grievous Wound debuff window
-        CompoundTag entityData = getEntityData(player);
-        if (entityData.contains(KEY_GRIEVOUS_WOUND_UNTIL)
-                && player.level().getGameTime() >= entityData.getLong(KEY_GRIEVOUS_WOUND_UNTIL)) {
-            entityData.remove(KEY_GRIEVOUS_WOUND_UNTIL);
-        }
-
-        // 燃烧的黄昏易伤过期(10 秒未刷新则清除)
-        if (entityData.contains(KEY_BURNING_DUSK_UNTIL)
-                && player.level().getGameTime() >= entityData.getLong(KEY_BURNING_DUSK_UNTIL)) {
-            entityData.remove(KEY_BURNING_DUSK_PCT);
-            entityData.remove(KEY_BURNING_DUSK_UNTIL);
-        }
-
-        // 惨白的午夜易伤标记过期(30 秒)
-        if (entityData.contains(KEY_PALE_VULN_UNTIL)
-                && player.level().getGameTime() >= entityData.getLong(KEY_PALE_VULN_UNTIL)) {
-            entityData.remove(KEY_PALE_VULN_UNTIL);
-        }
-
-        // 剥壳递增进度**不再**每 100 tick 清空。
-        // 文档 #18(ENCHANTMENTS.md:112 / README.md:186):「对同一目标造成的伤害百分比逐渐提高,
-        // **最高提高到 75%**」—— 只写了"逐渐提高 + 上限 75%", 没有任何过期/重置时限。
-        // 原实现每 100 tick(5 秒)把逐攻击者百分比键清掉, 使持续战斗中根本攒不到 75%
-        // (每次 +5% 需要 7 次命中), 与文档冲突, 故删除该定期清空。
-        // 注: 文档确无"10 秒未再命中才清"之类的时效条款, 因此不引入该未授权规则。
+        long now = player.level().getGameTime();
+        IncomingDamageRules.expireTimedMarks(data, now);
 
         // Flipping coin stacks reset on player respawn (death event already handles this)
-        if (entityData.getInt(KEY_FLIPPING_COIN_ATTACK_STACKS) > 0 && !player.isAlive()) {
-            entityData.remove(KEY_FLIPPING_COIN_ATTACK_STACKS);
+        if (data.getInt(KEY_FLIPPING_COIN_ATTACK_STACKS) > 0 && !player.isAlive()) {
+            data.remove(KEY_FLIPPING_COIN_ATTACK_STACKS);
             var maxHp = player.getAttribute(Attributes.MAX_HEALTH);
             if (maxHp != null) maxHp.removeModifier(FLIPPING_COIN_MAX_HP);
             player.removeEffect(MobEffects.DAMAGE_BOOST);
@@ -2828,38 +1975,14 @@ public class ModEventHandlers {
     // Attribute modifier helpers
     // ===================================================================
 
-    private static void addTransient(LivingEntity entity, net.minecraft.core.Holder<net.minecraft.world.entity.ai.attributes.Attribute> attr,
-                                     ResourceLocation id, double amount, AttributeModifier.Operation op) {
-        var instance = entity.getAttribute(attr);
-        if (instance != null) instance.addTransientModifier(new AttributeModifier(id, amount, op));
-    }
-
-    private static void removeModifier(LivingEntity entity, net.minecraft.core.Holder<net.minecraft.world.entity.ai.attributes.Attribute> attr,
+    private static void removeModifier(LivingEntity entity, Holder<Attribute> attr,
                                        ResourceLocation id) {
         var instance = entity.getAttribute(attr);
         if (instance != null) instance.removeModifier(id);
     }
 
-    /**
-     * Replace any existing modifier with this id, adding a new one if {@code amount} != 0.
-     */
-    private static void setTransient(LivingEntity entity,
-                                     net.minecraft.core.Holder<net.minecraft.world.entity.ai.attributes.Attribute> attr,
-                                     ResourceLocation id, double amount, AttributeModifier.Operation op) {
-        var instance = entity.getAttribute(attr);
-        if (instance == null) return;
-        instance.removeModifier(id);
-        if (amount != 0) {
-            instance.addTransientModifier(new AttributeModifier(id, amount, op));
-        }
-    }
-
     private static boolean hasFishball(ItemStack stack) {
         return !stack.isEmpty() && stack.getEnchantmentLevel(ModEnchantments.getHolder(ModEnchantments.FISHBALL)) > 0;
-    }
-
-    private static boolean hasDivineCurse(ItemStack stack) {
-        return !stack.isEmpty() && stack.getEnchantmentLevel(ModEnchantments.getHolder(ModEnchantments.DIVINE_CURSE)) > 0;
     }
 
     // ===================================================================
@@ -2909,299 +2032,24 @@ public class ModEventHandlers {
         entity.addEffect(debuffs[RANDOM.nextInt(debuffs.length)]);
     }
 
-    // ===================================================================
-    // 统一增伤属性通道(bonus_damage 加算层 + damage_multiplier 乘算层)
-    // ===================================================================
-
-    // 迁移到统一通道的加伤型附魔 modifier id(独立于各自 tick 的其他属性)
-    private static final ResourceLocation SUPREME_ART_BONUS_MODIFIER = rl("bonus_supreme_art");
-    private static final ResourceLocation SORROWFUL_RED_BONUS_MODIFIER = rl("bonus_sorrowful_red");
-    private static final ResourceLocation NEW_SUN_BONUS_MODIFIER = rl("bonus_new_sun");
-    private static final ResourceLocation RAPID_ASCENT_BONUS_MODIFIER = rl("bonus_rapid_ascent");
-    private static final ResourceLocation CORNERED_BEAST_BONUS_MODIFIER = rl("bonus_cornered_beast");
-
-    /**
-     * 统一增伤结算: final = amount × (1 + bonus_damage) × damage_multiplier + flat_damage。
-     *
-     * - bonus_damage 为"加伤": 加百分之多少(X%)就 ×(1+X), 默认 0(即 ×1)。
-     *   各加伤附魔以独立 ADD_VALUE modifier 累加百分比。
-     * - damage_multiplier 为"乘伤": 直接 × 该值, 默认 1; 乘伤附魔的总乘积写入。
-     * - flat_damage 为"固定点加伤": 结算后再直接 +flat(绝对量, 不受 %/× 缩放),
-     *   供 fleet_footsteps/floating_grace 等 flat 附魔(round13 用户决策)。
-     *
-     * 结算顺序固定: (先加伤后乘伤) 再 + flat。目灯"眩惑"会同时把两个属性都 ×0.5。
-     * 默认(属性未接入附魔时)等于原样放行。必须在最后一步调用。
-     */
-    private static float applyUnifiedDamageAttributes(LivingEntity attacker, float amount) {
-        // 委托平台无关结算引擎(纯函数; 三通道值按本平台 1.21 API 读取后传入, 引擎本体跨版本可复用)
-        double bonus = attacker.getAttributeValue(com.zhonz.moreenchantments.attribute.ZhonzAttributes.BONUS_DAMAGE);
-        double mult = attacker.getAttributeValue(com.zhonz.moreenchantments.attribute.ZhonzAttributes.DAMAGE_MULTIPLIER);
-        double flat = attacker.getAttributeValue(com.zhonz.moreenchantments.attribute.ZhonzAttributes.FLAT_DAMAGE);
-        return com.zhonz.moreenchantments.common.damage.UnifiedDamageEngine.settle(
-                attacker.getName().getString(), amount, bonus, mult, flat);
-    }
-
-    /** 加伤型写入辅助: 累加"增伤百分比"到 bonus_damage(多个附魔各用独立 modifier id)。LivingEntity 亦可(Q8)。委托引擎。 */
-    private static void addPercentBonus(LivingEntity entity, ResourceLocation id, double percent) {
-        com.zhonz.moreenchantments.common.damage.UnifiedDamageEngine.addPercentBonus(
-                entity.getAttribute(com.zhonz.moreenchantments.attribute.ZhonzAttributes.BONUS_DAMAGE), id, percent);
-    }
-
-    /** 乘伤型写入辅助: 把攻击者 damage_multiplier 设为 multiplier(总乘积)。默认 1.0, 故写入 (multiplier-1)。LivingEntity 亦可(Q8)。委托引擎。 */
-    private static void setDamageMultiplier(LivingEntity entity, ResourceLocation id, double multiplier) {
-        com.zhonz.moreenchantments.common.damage.UnifiedDamageEngine.setDamageMultiplier(
-                entity.getAttribute(com.zhonz.moreenchantments.attribute.ZhonzAttributes.DAMAGE_MULTIPLIER), id, multiplier);
-    }
-
-    /** 收到伤害乘数写入: 受击者 incoming_damage 聚合(总乘积, 默认1)。委托引擎。 */
-    private static void setIncomingDamage(LivingEntity defender, ResourceLocation id, double product) {
-        com.zhonz.moreenchantments.common.damage.UnifiedDamageEngine.setIncomingDamage(
-                defender.getAttribute(com.zhonz.moreenchantments.attribute.ZhonzAttributes.INCOMING_DAMAGE), id, product);
-    }
-
-    /** 收到伤害统一结算: final = amount × defender.incoming_damage(默认1)。护甲结算后调用。委托引擎。 */
-    private static float applyIncomingDamageAttributes(LivingEntity defender, float amount) {
-        double incoming = defender.getAttributeValue(com.zhonz.moreenchantments.attribute.ZhonzAttributes.INCOMING_DAMAGE);
-        return com.zhonz.moreenchantments.common.damage.UnifiedDamageEngine.settleIncoming(
-                defender.getName().getString(), amount, incoming);
-    }
-
-    // ===================================================================
-    // Q9 事件条件型乘伤(tick 无法预知目标/时序): 攻击事件内判定 → 以临时 modifier
-    // 乘入 damage_multiplier(与 tick 聚合乘积保持严格乘积语义)→ 统一结算 → 立即清除。
-    // 试点: 76. 泰坦(打精英/BOSS ×2)。其余事件型确认模式后同法迁移。
-    // ===================================================================
-    private static final ResourceLocation EVENT_MULT_TEMP = rl("event_mult_temp");
-    private static final ResourceLocation EVENT_BONUS_TEMP = rl("event_bonus_temp");
-    // flat 绝对加伤事件临时 modifier(round13): fleet_footsteps/floating_grace 各一独立 id
-    private static final ResourceLocation EVENT_FLAT_FLEET = rl("event_flat_fleet");
-    private static final ResourceLocation EVENT_FLAT_GRACE = rl("event_flat_grace");
-    private static final ResourceLocation EVENT_FLAT_SANCTION = rl("event_flat_sanction");
-
-    /** flat 写入辅助: 把固定点数加伤写入 flat_damage(独立 id, ADD_VALUE 绝对量)。委托引擎。 */
-    private static void setFlatDamage(LivingEntity entity, ResourceLocation id, double value) {
-        com.zhonz.moreenchantments.common.damage.UnifiedDamageEngine.setFlatDamage(
-                entity.getAttribute(com.zhonz.moreenchantments.attribute.ZhonzAttributes.FLAT_DAMAGE), id, value);
-    }
-
-    /** 结算后清除所有 flat 事件临时 modifier(幂等; 无则不动)。 */
-    private static void clearEventFlatTemporary(LivingEntity attacker) {
-        var inst = attacker.getAttribute(com.zhonz.moreenchantments.attribute.ZhonzAttributes.FLAT_DAMAGE);
-        if (inst == null) return;
-        inst.removeModifier(EVENT_FLAT_FLEET);
-        inst.removeModifier(EVENT_FLAT_GRACE);
-        inst.removeModifier(EVENT_FLAT_SANCTION);
-    }
-
-    /**
-     * 附魔 id → 等级 查询实现(事件层生产路径)。
-     *
-     * <p>提升为 public 的唯一理由是可测性: 测试要验证"接线" —— 把某个 id 附到物品后,
-     * 事件层是否真能沿同一路径读到该等级。若测试自己复制一份等价查询,
-     * 生产实现里的映射笔误会被复制品掩盖, 测试反而失去意义(round-testkit)。
-     */
-    public static final com.zhonz.moreenchantments.common.damage.EnchantmentLevelLookup LEVELS =
-            new com.zhonz.moreenchantments.common.damage.EnchantmentLevelLookup() {
-                private ResourceKey<Enchantment> key(String id) {
-                    return ResourceKey.create(Registries.ENCHANTMENT,
-                            ResourceLocation.fromNamespaceAndPath(MOD_ID, id));
-                }
-
-                @Override
-                public int anySlot(LivingEntity entity, String enchantId) {
-                    return getEnchantmentLevel(entity, key(enchantId));
-                }
-
-                @Override
-                public int mainHand(LivingEntity entity, String enchantId) {
-                    return getMainHandEnchantmentLevel(entity, key(enchantId));
-                }
-
-                @Override
-                public int slot(LivingEntity entity, String enchantId, EquipmentSlot slot) {
-                    return getSlotEnchantmentLevel(entity, key(enchantId), slot);
-                }
-            };
+    /** 生产规则和注册表测试共享同一套查询。 */
+    public static final EnchantmentLevelLookup LEVELS = EquipmentEnchantments.INSTANCE;
 
     /** 事件条件判定上下文(stage2: 等级查询/血路击杀委托平台层实现, 键与事件层共享)。 */
-    private static final com.zhonz.moreenchantments.common.damage.EventDamageContext EVENT_COND_CTX =
-            new com.zhonz.moreenchantments.common.damage.EventDamageContext(
+    private static final EventDamageContext EVENT_COND_CTX =
+            new EventDamageContext(
                     LEVELS,
                     (attacker, defender) -> getBloodPathKillCount(attacker.getMainHandItem(), getMobTypeId(defender)),
                     KEY_LIBERATOR_LAST_ATTACK, KEY_FOOLS_MASK_LUCKY,
-                    KEY_RHYTHM_HIT_ATTACK, KEY_CEASELESS_STACKS, KEY_TITAN_ELITE);
-
-    /** 事件条件型乘伤总乘积(本事件内判定)。返回 1.0 = 无贡献。委托 common 判定规则(stage2)。 */
-    private static double computeEventConditionalMultiplier(LivingEntity attacker, LivingEntity defender) {
-        return com.zhonz.moreenchantments.common.damage.EventDamageConditions.computeConditionalMultiplier(
-                EVENT_COND_CTX, attacker, defender);
-    }
-
-    /**
-     * 事件条件型加伤总百分比(本事件内判定, 与 tick 加伤严格累加进 bonus_damage)。
-     * 返回 0.0 = 无贡献。委托 common 判定规则(stage2)。
-     */
-    private static double computeEventBonusPercent(LivingEntity attacker, LivingEntity defender) {
-        return com.zhonz.moreenchantments.common.damage.EventDamageConditions.computeBonusPercent(
-                EVENT_COND_CTX, attacker, defender);
-    }
-
-    /** 结算前把事件加伤百分比临时累加进 bonus_damage(ADD_VALUE 百分比)。结算后必须 clear。委托引擎。 */
-    private static void applyEventBonusTemporary(LivingEntity attacker, double percent) {
-        com.zhonz.moreenchantments.common.damage.UnifiedDamageEngine.applyEventBonusTemporary(
-                attacker.getAttribute(com.zhonz.moreenchantments.attribute.ZhonzAttributes.BONUS_DAMAGE),
-                EVENT_BONUS_TEMP, percent);
-    }
-
-    /** 统一结算后清除事件临时加伤(幂等; 无则不动)。 */
-    private static void clearEventBonusTemporary(LivingEntity attacker) {
-        com.zhonz.moreenchantments.common.damage.UnifiedDamageEngine.clearEventBonusTemporary(
-                attacker.getAttribute(com.zhonz.moreenchantments.attribute.ZhonzAttributes.BONUS_DAMAGE),
-                EVENT_BONUS_TEMP);
-    }
-
-    /**
-     * 结算前把事件乘积乘入 damage_multiplier: 写入 delta = 当前属性值×(factor-1),
-     * 使结算读到"当前值×factor"; 与 tick 聚合/目灯等既有 modifier 保持严格乘积(非加和)。
-     * 结算后必须调 clearEventMultiplierTemporary 还原。委托引擎。
-     */
-    private static void applyEventMultiplierTemporary(LivingEntity attacker, double factor) {
-        com.zhonz.moreenchantments.common.damage.UnifiedDamageEngine.applyEventMultiplierTemporary(
-                attacker.getAttribute(com.zhonz.moreenchantments.attribute.ZhonzAttributes.DAMAGE_MULTIPLIER),
-                EVENT_MULT_TEMP, factor);
-    }
-
-    /** 统一结算后清除事件临时乘伤(幂等; 无则不动)。 */
-    private static void clearEventMultiplierTemporary(LivingEntity attacker) {
-        com.zhonz.moreenchantments.common.damage.UnifiedDamageEngine.clearEventMultiplierTemporary(
-                attacker.getAttribute(com.zhonz.moreenchantments.attribute.ZhonzAttributes.DAMAGE_MULTIPLIER),
-                EVENT_MULT_TEMP);
-    }
-
-    /**
-     * 乘伤聚合器(tick 缓存, 用户 Q6; 对所有 LivingEntity 生效, Q8):
-     * 在攻击结算前把"主手/自身状态可判定"的乘伤附魔贡献的总乘积写入
-     * damage_multiplier 的单一聚合 modifier(id=统一)。事件条件型乘伤
-     * (泰坦打精英等, tick 无法预知目标)由攻击事件内以临时 modifier 叠加。
-     *
-     * 目前乘伤附魔: bone_break(主手无条件 ×6)。
-     */
-    private static void refreshDamageMultiplierAggregate(LivingEntity attacker) {
-        // 判定规则下沉 common(stage2): 见 EventDamageConditions.tickMultiplierProduct
-        double product = com.zhonz.moreenchantments.common.damage.EventDamageConditions.tickMultiplierProduct(
-                EVENT_COND_CTX, attacker);
-        setDamageMultiplier(attacker, UNIFIED_MULT_AGGREGATE, product);
-    }
-
-    private static final ResourceLocation UNIFIED_MULT_AGGREGATE = rl("unified_mult_aggregate");
-    private static final ResourceLocation INCOMING_TICK_AGGREGATE = rl("incoming_tick_aggregate");
-
-    /**
-     * 收到伤害 tick 常驻聚合: 把"穿戴/自身状态可判定"的减伤/易伤总乘积写入
-     * defender.incoming_damage 的单一聚合 modifier(默认1, 写 product-1)。
-     * 每次受击结算前刷新(与攻击侧 refreshDamageMultiplierAggregate 同频, 免 PlayerTick)。
-     * 事件条件型(标记/来源)在 applyIncomingSettlement 以临时 modifier 追加(严格乘积)。
-     */
-    private static void refreshIncomingAggregate(LivingEntity defender) {
-        double product = 1.0D;
-        // 46. 困兽之斗(头盔, 生命<25%): 受伤 -50% → ×0.5 (文档"生命低于 25%" → 严格小于)
-        if (getSlotEnchantmentLevel(defender, ModEnchantments.CORNERED_BEAST, EquipmentSlot.HEAD) > 0
-                && defender.getHealth() < defender.getMaxHealth() * 0.25f) {
-            product *= 0.5D;
-        }
-        // 60. 奢侈的希望(满血): 受伤 +50% → ×1.5
-        if (getEnchantmentLevel(defender, ModEnchantments.LUXURIOUS_HOPE) > 0
-                // 文档 #60(ENCHANTMENTS.md L404-405):「血量 100% 时受伤 +50%; 血量低于 100% 时获得
-                // 50% 护甲穿透和 20% 幸运」—— 两档必须严格互补。
-                // 原实现这里是 `>= maxHealth - 0.5f`(带 0.5 容差), 而 tick 侧(tickLuxuriousHope L1556)
-                // 用的是严格 `< maxHealth`; 于是血量在 (满血-0.5, 满血) 区间时会**同时**吃到
-                // "满血: 受伤 +50%" 与 "不满血: 破甲+幸运", 与文档的二选一不符。
-                && defender.getHealth() >= defender.getMaxHealth()) {
-            product *= 1.5D;
-        }
-        // 36/37. 舍吾皮肉(受伤+30%)/断汝筋骨(受伤-30%): 主手状态
-        ItemStack hand = defender.getMainHandItem();
-        if (!hand.isEmpty()) {
-            if (hand.getEnchantmentLevel(ModEnchantments.getHolder(ModEnchantments.FLESH_SACRIFICE)) > 0) product *= 1.3D;
-            else if (hand.getEnchantmentLevel(ModEnchantments.getHolder(ModEnchantments.BONE_BREAK)) > 0) product *= 0.7D;
-        }
-        // 52. 极速攀升(靴子, y<0): 受伤 ×(1 + y/100)
-        if (getSlotEnchantmentLevel(defender, ModEnchantments.RAPID_ASCENT, EquipmentSlot.FEET) > 0) {
-            double y = defender.getY();
-            if (y < 0) product *= (1.0D + y * 0.01D);
-        }
-        setIncomingDamage(defender, INCOMING_TICK_AGGREGATE, product);
-    }
-
-    // ===================================================================
-    // 新设计附魔 73-89(2026-09, 见 ENCHANTMENTS.md 五章)
-    // ===================================================================
-
-    /** 是否为冰霜伤害: 自定义 frost 或原版 is_freezing(freeze, 由粉雪触发)。 */
-    private static boolean isFrostSource(DamageSource source) {
-        return source.is(FROST) || source.is(net.minecraft.tags.DamageTypeTags.IS_FREEZING);
-    }
-
-    /** 是否"雪天/雨天"判定(雪的伤: 主手持有者所在世界正在下雨, 任意群系视作下雪)。下沉到 common(EventDamageConditions.isSnowWeather)。 */
-    // isSnowWeather 判定已下沉 common/damage/EventDamageConditions, 本文件不再定义
-
-    private static boolean isFrostyAttacker(LivingEntity attacker) {
-        return getMainHandEnchantmentLevel(attacker, ModEnchantments.SNOW_WOUND) > 0;
-    }
-
-    // --- 73. 雪的伤: 攻击视为冰霜伤害由 WeepingFireHelper 转换;
-    //     雪天 → 冰霜伤害暴击伤害 +50%(Apothic CRIT_DAMAGE 属性, tick 侧 tickCritWeapons 维护;
-    //     README.md:648 为最终解释 —— ENCHANTMENTS.md:488 的实现注记"最终伤害 ×1.5"是错的);
-    //     与雪的殇同附魔 → 冰霜伤害增伤 ×1.5(留在 computeEventConditionalMultiplier) ---
-
-    // --- 74. 雪的殇: 攻击施加"冬痕"(脚下细雪, 受冰霜伤害 +50%); 与雪的伤同附魔且有冬痕生物时改雪天 ---
-    private static void applySnowSorrow(Player attacker, LivingEntity defender) {
-        if (getMainHandEnchantmentLevel(attacker, ModEnchantments.SNOW_SORROW) <= 0) return;
-        long now = attacker.level().getGameTime();
-        CompoundTag defData = getEntityData(defender);
-        defData.putLong(KEY_WINTER_MARK_UNTIL, now + 200); // 冬痕 10 秒
-        // 脚下生成细雪(空气处)
-        var pos = defender.blockPosition();
-        var below = pos;
-        if (defender.level().getBlockState(below).isAir()) {
-            defender.level().setBlock(below, Blocks.POWDER_SNOW.defaultBlockState(), 3);
-        }
-        // 与雪的伤同附魔: 强制雪天(server 下雨)
-        if (getMainHandEnchantmentLevel(attacker, ModEnchantments.SNOW_WOUND) > 0) {
-            if (attacker.level() instanceof ServerLevel serverLevel) {
-                serverLevel.setWeatherParameters(0, 400, true, false);
-            }
-        }
-    }
-
-    // --- 75. "唯有命运...": 装备无法破坏; 生命不低于1; 伤害+500% 且类型为真实伤害 ---
-    // 注: 攻击×6 + 真实伤害由 WeepingFireHelper(伤害类型转换 TRUE_DAMAGE 分支)实现,
-    //     属伤害类型通道而非数值属性, 不迁 bonus/mult; 本文件仅保留生命/免疫逻辑。
-    private static boolean wearsUnyieldingFate(LivingEntity entity) {
-        for (EquipmentSlot slot : new EquipmentSlot[]{EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET}) {
-            if (getSlotEnchantmentLevel(entity, ModEnchantments.UNYIELDING_FATE, slot) > 0) return true;
-        }
-        return false;
-    }
+                    KEY_RHYTHM_HIT_ATTACK, IncomingDamageRules.HUNT_STACKS, KEY_TITAN_ELITE);
 
     private static void applyUnyieldingFateInvuln(LivingEntity defender, LivingIncomingDamageEvent event) {
-        if (!wearsUnyieldingFate(defender)) return;
+        if (!WeepingFireHelper.wearsUnyieldingFate(defender)) return;
         // 生命不会低于 1(允许扣到剩 1)
         if (defender.getHealth() - event.getAmount() <= 0) {
             event.setAmount(defender.getHealth() - 1.0f);
         }
     }
-
-    // --- 76. 泰坦: 对精英/BOSS 额外一次等额伤害(×2 已迁事件乘伤通道, 判定在 common EventDamageConditions) ---
-
-    /** 泰坦: 精英/BOSS 判定已下沉 common(EventDamageConditions.isEliteOrBoss)。 */
-
-    /**
-     * 已迁入事件乘伤通道(Q9 试点): 见 computeEventConditionalMultiplier —— 打精英/BOSS 时
-     * 由 onLivingDamage 在统一结算前以临时 modifier 乘入 damage_multiplier, 结算后清除。
-     * 本函数保留原判定逻辑仅作文档对照, 不再于攻击链中调用。
-     */
-    // 旧链手写乘参考(applyTitan ×2)已随迁移删除; 判定在 common EventDamageConditions
 
     // --- 77. 锐意: 武器基础攻击(ATTACK_DAMAGE)临时+1/层, 10秒, 可叠加 ---
     private static final ResourceLocation KEEN_WILL_ATTACK_MODIFIER = rl("keen_will_attack");
@@ -3258,13 +2106,13 @@ public class ModEventHandlers {
             double fraction = (double) (weapon.getMaxDamage() - weapon.getDamageValue()) / weapon.getMaxDamage();
             pierce = fraction * 0.4;
         }
-        setTransient(player, ALObjects.Attributes.ARMOR_PIERCE, rl("sharpen_pierce"), pierce, AttributeModifier.Operation.ADD_VALUE);
+        setTransient(player, ALObjects.Attributes.ARMOR_PIERCE, SHARPEN_PIERCE, pierce, AttributeModifier.Operation.ADD_VALUE);
     }
 
     // --- 79. 超忆症: 获得"身上盔甲保护+耐久附魔等级之和"×1 的最大生命值(不可重复叠加) ---
     private static void tickHyperthymesia(Player player) {
         if (getEnchantmentLevel(player, ModEnchantments.HYPERTHYMESIA) <= 0) {
-            setTransient(player, Attributes.MAX_HEALTH, rl("hyperthymesia_hp"), 0, AttributeModifier.Operation.ADD_VALUE);
+            setTransient(player, Attributes.MAX_HEALTH, HYPERTHYMESIA_HP, 0, AttributeModifier.Operation.ADD_VALUE);
             return;
         }
         int sum = 0;
@@ -3285,22 +2133,19 @@ public class ModEventHandlers {
                 }
             }
         }
-        setTransient(player, Attributes.MAX_HEALTH, rl("hyperthymesia_hp"), sum, AttributeModifier.Operation.ADD_VALUE);
+        setTransient(player, Attributes.MAX_HEALTH, HYPERTHYMESIA_HP, sum, AttributeModifier.Operation.ADD_VALUE);
     }
 
     // --- 80. 千万年永恒屹立: 耐久消耗 -80%; 每秒回复最多耐久值 2% ---
     private static void tickEternalStanding(Player player) {
+        if (player.tickCount % 20 != 0) return;
+        var enchantment = ModEnchantments.getHolder(ModEnchantments.ETERNAL_STANDING);
         for (EquipmentSlot slot : EquipmentSlot.values()) {
             ItemStack stack = player.getItemBySlot(slot);
-            if (stack.isEmpty()) continue;
-            if (stack.getEnchantmentLevel(ModEnchantments.getHolder(ModEnchantments.ETERNAL_STANDING)) <= 0) continue;
             if (!stack.isDamageableItem() || stack.getDamageValue() <= 0) continue;
-            int max = stack.getMaxDamage();
-            if (max <= 0) continue;
-            if (player.tickCount % 20 == 0) { // 每秒
-                int repair = Math.max(1, (int) Math.ceil(max * 0.02));
-                stack.setDamageValue(Math.max(0, stack.getDamageValue() - repair));
-            }
+            if (stack.getEnchantmentLevel(enchantment) <= 0) continue;
+            int repair = Math.max(1, (int) Math.ceil(stack.getMaxDamage() * 0.02));
+            stack.setDamageValue(Math.max(0, stack.getDamageValue() - repair));
         }
     }
 
@@ -3328,51 +2173,18 @@ public class ModEventHandlers {
     }
 
     // --- 82. 目灯: 受到攻击时, 使对方一半的增伤和暴击伤害无效 3 秒 ---
-    // 严格实现(用户口径): 受击时给攻击者挂 3 秒"眩惑"——攻击者三个增伤相关属性
-    // 全部 ×0.5: CRIT_DAMAGE ×0.5、bonus_damage(加伤)×0.5、damage_multiplier(乘伤)×0.5。
-    private static final ResourceLocation EYE_LAMP_CRIT_HALF = rl("eye_lamp_crit_half");
-    private static final ResourceLocation EYE_LAMP_BONUS_HALF = rl("eye_lamp_bonus_half");
-    private static final ResourceLocation EYE_LAMP_MULT_HALF = rl("eye_lamp_mult_half");
-
     private static void applyEyeLampMark(LivingEntity defender, LivingIncomingDamageEvent event) {
         if (getEnchantmentLevel(defender, ModEnchantments.EYE_LAMP) <= 0) return;
         if (event.getSource().getEntity() instanceof LivingEntity attacker && attacker != defender) {
-            long now = attacker.level().getGameTime();
-            CompoundTag atkData = getEntityData(attacker);
-            atkData.putLong(KEY_EYE_LAMP_MARK, now + 60);
-            applyHalfMultiplier(attacker, ALObjects.Attributes.CRIT_DAMAGE, EYE_LAMP_CRIT_HALF);
-            applyHalfMultiplier(attacker, com.zhonz.moreenchantments.attribute.ZhonzAttributes.BONUS_DAMAGE, EYE_LAMP_BONUS_HALF);
-            applyHalfMultiplier(attacker, com.zhonz.moreenchantments.attribute.ZhonzAttributes.DAMAGE_MULTIPLIER, EYE_LAMP_MULT_HALF);
-            // 3 秒后移除
-            if (attacker.level() instanceof ServerLevel serverLevel) {
-                serverLevel.getServer().tell(new net.minecraft.server.TickTask(61, () -> {
-                    if (attacker.isAlive()) {
-                        removeHalfMultiplier(attacker, ALObjects.Attributes.CRIT_DAMAGE, EYE_LAMP_CRIT_HALF);
-                        removeHalfMultiplier(attacker, com.zhonz.moreenchantments.attribute.ZhonzAttributes.BONUS_DAMAGE, EYE_LAMP_BONUS_HALF);
-                        removeHalfMultiplier(attacker, com.zhonz.moreenchantments.attribute.ZhonzAttributes.DAMAGE_MULTIPLIER, EYE_LAMP_MULT_HALF);
-                    }
-                }));
-            }
+            TimedCombatEffects.eyeLamp(attacker);
         }
-    }
-
-    private static void applyHalfMultiplier(LivingEntity entity, Holder<Attribute> attr, ResourceLocation id) {
-        var inst = entity.getAttribute(attr);
-        if (inst == null) return;
-        inst.removeModifier(id);
-        inst.addTransientModifier(new AttributeModifier(id, -0.5D, AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL));
-    }
-
-    private static void removeHalfMultiplier(LivingEntity entity, Holder<Attribute> attr, ResourceLocation id) {
-        var inst = entity.getAttribute(attr);
-        if (inst != null) inst.removeModifier(id);
     }
 
     // --- 83. 庄严哀悼: 远程命中黑白粒子; 蓄力 +50%; 命中击杀对半径3格造成一次等额伤害 ---
     private static void tickSolemnMourning(Player player) {
         int lv = getMainHandEnchantmentLevel(player, ModEnchantments.SOLEMN_MOURNING);
         double draw = lv > 0 ? 0.5 : 0;
-        setTransient(player, ALObjects.Attributes.DRAW_SPEED, rl("solemn_draw"), draw, AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL);
+        setTransient(player, ALObjects.Attributes.DRAW_SPEED, SOLEMN_DRAW, draw, AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL);
     }
 
     private static void recordMourningDamage(LivingEntity attacker, float amount) {
@@ -3396,23 +2208,23 @@ public class ModEventHandlers {
             data.remove(KEY_SHATTER_STACKS);
             stacks = 0;
         }
-        setTransient(player, ALObjects.Attributes.PROT_PIERCE, rl("shatter_pierce"),
+        setTransient(player, ALObjects.Attributes.PROT_PIERCE, SHATTER_PIERCE,
                 stacks * 0.04, AttributeModifier.Operation.ADD_VALUE);
     }
 
     // --- 85/86. 他乡客 & 远行客 ---
-    private static void tickSojourner(Player player) {
+    private static void tickSojourner(Player player, boolean live) {
         boolean soj = getSlotEnchantmentLevel(player, ModEnchantments.SOJOURNER, EquipmentSlot.FEET) > 0;
         boolean way = getSlotEnchantmentLevel(player, ModEnchantments.WAYFARER, EquipmentSlot.FEET) > 0;
         if (soj) {
             double atkSpeed = player.getAttributeValue(Attributes.ATTACK_SPEED);
             double mult = way ? 1.0 : 0.5;
-            setTransient(player, Attributes.MOVEMENT_SPEED, rl("sojourner_move"),
+            setTransient(player, Attributes.MOVEMENT_SPEED, SOJOURNER_MOVE,
                     atkSpeed * mult, AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL);
         } else {
-            setTransient(player, Attributes.MOVEMENT_SPEED, rl("sojourner_move"), 0, AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL);
+            setTransient(player, Attributes.MOVEMENT_SPEED, SOJOURNER_MOVE, 0, AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL);
         }
-        if (way) {
+        if (live && way) {
             player.addEffect(new MobEffectInstance(MobEffects.SATURATION, 40, 0, false, false));
             if (soj) {
                 player.addEffect(new MobEffectInstance(MobEffects.REGENERATION, 40, 1, false, false));

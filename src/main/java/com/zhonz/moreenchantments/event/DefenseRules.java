@@ -1,0 +1,27 @@
+package com.zhonz.moreenchantments.event;
+
+/** 只处理生命、层数和时间边界，不读写实体。 */
+public final class DefenseRules {
+    private DefenseRules() {}
+
+    public static boolean cornered(float health, float maxHealth) {
+        return health < maxHealth * 0.25F;
+    }
+
+    public static int huntStacks(long last, long now, int stacks) {
+        return last != 0 && now - last <= 100 ? Math.min(5, stacks + 1) : 1;
+    }
+
+    public static final int SEA_DURATION = 400;
+
+    /** 有刷新时间的标记以该时间为准。旧存档仅有起点，保留原来的 400 刻边界。 */
+    public static boolean seaExpired(long start, long until, long now) {
+        return until > 0 ? now >= until : now - start > SEA_DURATION;
+    }
+
+    public static float seaFactor(long elapsed) {
+        if (elapsed < 200) return 1.30F;
+        if (elapsed >= 600) return 1.60F;
+        return 1.0F + (0.30F + 0.30F * ((elapsed - 200) / 400.0F));
+    }
+}

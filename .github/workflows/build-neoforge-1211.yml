@@ -1,0 +1,41 @@
+name: Build NeoForge 1.21.1
+on:
+  push:
+    branches: [codex/build-neoforge-1211]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+      - name: Check enchantments and defense rules
+        run: python3 tools/check-main.py
+      - name: Build main mod
+        run: bash gradlew --no-daemon --max-workers=2 build
+      - name: Verify packaged mod
+        run: |
+          set -eu
+          jarfile=$(ls build/libs/zhonz_more_enchantments-*.jar)
+          unzip -tq "$jarfile"
+          jar tf "$jarfile" > "$RUNNER_TEMP/entries"
+          grep -Fx 'META-INF/neoforge.mods.toml' "$RUNNER_TEMP/entries"
+          grep -Fx 'com/zhonz/moreenchantments/ZhonzMoreEnchantments.class' "$RUNNER_TEMP/entries"
+          test "$(grep -c '^data/zhonz_more_enchantments/enchantment/.*\.json$' "$RUNNER_TEMP/entries")" = 91
+          sha256sum "$jarfile"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: zhonz-neoforge-1.21.1
+          path: build/libs/zhonz_more_enchantments-*.jar
+          if-no-files-found: error

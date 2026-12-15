@@ -13,6 +13,7 @@ import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.monster.Zombie;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.enchantment.Enchantment;
@@ -46,7 +47,7 @@ public final class AuditRegressionSuites {
 
     public static List<TestKit.Suite> all(ServerLevel level) {
         TestKit.Suite suite = new TestKit.Suite(SUITE,
-                "审计缺陷回归: 玩家状态存储双后端、纯净多减益崩溃、属性通道挂载");
+                "玩家状态、减益清理、装备耐久与属性通道回归");
 
         // ------------------------------------------------------------------
         // 根因: 玩家存在两套互不相通的 per-entity 存储
@@ -131,6 +132,72 @@ public final class AuditRegressionSuites {
                     } finally {
                         TestWorld.stripGear(player);
                         player.removeAllEffects();
+                    }
+                });
+
+        suite.addWorld("toughness_actual_break",
+                "坚韧限制单次耐久损耗，只在盾牌实际损坏时提供临时属性",
+                "单次最多扣 49%，剩余 1 点时无加成，破损后护甲和韧性各加 20",
+                c -> {
+                    try (TestWorld world = new TestWorld(level, level.getSharedSpawnPos())) {
+                        Zombie target = world.zombie();
+                        TestWorld.stripGear(target);
+                        ItemStack shield = new ItemStack(net.minecraft.world.item.Items.SHIELD);
+                        shield.enchant(ModEnchantments.getHolder(ModEnchantments.TOUGHNESS), 1);
+                        TestWorld.offHand(target, shield);
+                        double armor = target.getAttributeValue(Attributes.ARMOR);
+                        double toughness = target.getAttributeValue(Attributes.ARMOR_TOUGHNESS);
+                        int max = shield.getMaxDamage();
+                        shield.hurtAndBreak(max, target, EquipmentSlot.OFFHAND);
+                        c.eq("单次损耗上限", shield.getDamageValue(), max * 49 / 100);
+                        shield.setDamageValue(max - 2);
+                        shield.hurtAndBreak(1, target, EquipmentSlot.OFFHAND);
+                        c.eq("耐久剩 1 点时不提前触发", target.getAttributeValue(Attributes.ARMOR), armor, 1e-6);
+                        shield.hurtAndBreak(1, target, EquipmentSlot.OFFHAND);
+                        c.that(shield.isEmpty(), "盾牌已损坏");
+                        c.eq("破盾护甲", target.getAttributeValue(Attributes.ARMOR), armor + 20, 1e-6);
+                        c.eq("破盾韧性", target.getAttributeValue(Attributes.ARMOR_TOUGHNESS), toughness + 20, 1e-6);
+                    }
+                });
+
+        suite.addWorld("tick_modifiers_reconcile",
+                "属性刷新应复用未变化的修饰符，补回丢失的修饰符，并在卸装后清理",
+                "至高的艺术 II 增伤 40%，测试刷新不触发神咒的耐久损耗",
+                c -> {
+                    FakePlayer player = FakePlayerFactory.getMinecraft(level);
+                    var bonus = player.getAttribute(ZhonzAttributes.BONUS_DAMAGE);
+                    c.notNull("已挂载增伤属性", bonus);
+                    if (bonus == null) return;
+
+                    var id = ZhonzAttributes.bonusModifier(EnchantIds.SUPREME_ART);
+                    ItemStack tool = new ItemStack(net.minecraft.world.item.Items.IRON_SWORD);
+                    tool.enchant(ModEnchantments.getHolder(ModEnchantments.SUPREME_ART), 2);
+                    tool.enchant(ModEnchantments.getHolder(ModEnchantments.DIVINE_CURSE), 1);
+                    ItemStack previous = player.getMainHandItem();
+                    int previousTick = player.tickCount;
+                    try {
+                        TestWorld.mainHand(player, tool);
+                        player.tickCount = 20;
+                        ModEventHandlers.applyTickAttributeEffects(player);
+                        var first = bonus.getModifier(id);
+                        c.notNull("首次刷新写入增伤", first);
+                        if (first == null) return;
+                        c.eq("至高的艺术 II", first.amount(), 0.4D, 1e-6);
+
+                        ModEventHandlers.applyTickAttributeEffects(player);
+                        c.that(first == bonus.getModifier(id), "重复刷新复用同一修饰符");
+                        bonus.removeModifier(id);
+                        ModEventHandlers.applyTickAttributeEffects(player);
+                        c.eq("装备未变时补回丢失的修饰符", bonus.getModifier(id), first);
+                        c.eq("模拟刷新不损耗耐久", tool.getDamageValue(), 0);
+
+                        TestWorld.mainHand(player, ItemStack.EMPTY);
+                        ModEventHandlers.applyTickAttributeEffects(player);
+                        c.that(bonus.getModifier(id) == null, "卸装清除增伤");
+                    } finally {
+                        player.tickCount = previousTick;
+                        TestWorld.mainHand(player, previous);
+                        ModEventHandlers.applyTickAttributeEffects(player);
                     }
                 });
 
@@ -220,6 +287,29 @@ public final class AuditRegressionSuites {
                                             com.zhonz.moreenchantments.common.CommonConstants.MODID,
                                             EnchantIds.FINALE));
                     c.notNull("已知 id 返回非 null", ModEnchantments.getHolderOrNull(known));
+                });
+
+        suite.addWorld("sea_refresh_and_cleanup",
+                "我的海疆持续刷新超过 20 秒，命中后仅移除事件倍率",
+                "30 秒时 10 点伤害变 16，过期后恢复 10", c -> {
+                    try (TestWorld world = new TestWorld(level, level.getSharedSpawnPos())) {
+                        var target = world.cow(100);
+                        var data = EntityDataStorage.getEntityData(target);
+                        long now = level.getGameTime();
+                        data.putLong("zhonz_my_sea_domain_start", now - 600);
+                        data.putLong("zhonz_my_sea_domain_until", now + 100);
+                        float before = target.getHealth();
+                        target.hurt(level.damageSources().generic(), 10.0F);
+                        c.eq("刷新后达到上限", before - target.getHealth(), 16.0D, 1e-4);
+                        c.eq("无临时倍率残留", target.getAttributeValue(ZhonzAttributes.INCOMING_DAMAGE), 1.0D, 1e-6);
+                        data.putLong("zhonz_my_sea_domain_until", now);
+                        target.invulnerableTime = 0;
+                        target.hurtTime = 0;
+                        before = target.getHealth();
+                        target.hurt(level.damageSources().generic(), 10.0F);
+                        c.eq("到期后无易伤", before - target.getHealth(), 10.0D, 1e-4);
+                        c.that(!data.contains("zhonz_my_sea_domain_start"), "清除过期起点");
+                    }
                 });
 
         return List.of(suite);

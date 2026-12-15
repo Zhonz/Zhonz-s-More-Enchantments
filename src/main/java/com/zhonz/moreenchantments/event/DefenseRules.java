@@ -4,6 +4,11 @@ package com.zhonz.moreenchantments.event;
 public final class DefenseRules {
     private DefenseRules() {}
 
+    public static boolean harvest(float health, float max, float damage, int level) {
+        float remaining = health - damage;
+        return level > 0 && damage > 0 && remaining > 0 && remaining * 10 <= max * level;
+    }
+
     public static boolean cornered(float health, float maxHealth) {
         return health < maxHealth * 0.25F;
     }

@@ -5,8 +5,6 @@ import com.zhonz.moreenchantments.common.enchant.EnchantIds;
 import com.zhonz.moreenchantments.common.storage.EntityDataStorage;
 import com.zhonz.moreenchantments.enchantment.ModEnchantments;
 import com.zhonz.moreenchantments.event.ModEventHandlers;
-import net.minecraft.core.Holder;
-import net.minecraft.core.Registry;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.effect.MobEffectInstance;
@@ -22,7 +20,6 @@ import net.neoforged.neoforge.common.util.FakePlayer;
 import net.neoforged.neoforge.common.util.FakePlayerFactory;
 import net.neoforged.neoforge.event.tick.PlayerTickEvent;
 
-import java.util.ConcurrentModificationException;
 import java.util.List;
 
 /**
@@ -96,39 +93,21 @@ public final class AuditRegressionSuites {
                 "[已知缺陷] 纯净在清除减益时不得边遍历边修改集合: 同时有 2 个减益必须在 PlayerTick 中安然通过",
                 "2 个减益 + 纯净 → PlayerTickEvent.Post 不抛 ConcurrentModificationException",
                 c -> {
-                    Registry<Enchantment> registry = level.getServer().registryAccess()
-                            .registryOrThrow(Registries.ENCHANTMENT);
-                    Holder<Enchantment> pure = registry.getHolder(net.minecraft.resources.ResourceKey.create(
-                            Registries.ENCHANTMENT,
-                            net.minecraft.resources.ResourceLocation.fromNamespaceAndPath(
-                                    com.zhonz.moreenchantments.common.CommonConstants.MODID, EnchantIds.THE_PURE)))
-                            .orElse(null);
-                    if (pure == null) {
-                        c.skip("the_pure 未注册");
-                        return;
-                    }
                     FakePlayer player = FakePlayerFactory.getMinecraft(level);
                     TestWorld.stripGear(player);
-                    ItemStack chest = new ItemStack(net.minecraft.world.item.Items.DIAMOND_CHESTPLATE);
-                    chest.enchant(pure, 1);
-                    player.setItemSlot(EquipmentSlot.CHEST, chest);
-                    c.note("the_pure 等级=" + ModEventHandlers.LEVELS.anySlot(player, EnchantIds.THE_PURE));
-
-                    player.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 200, 1));
-                    player.addEffect(new MobEffectInstance(MobEffects.WEAKNESS, 200, 1));
-                    c.note("减益数=" + player.getActiveEffects().size());
-
+                    ItemStack legs = new ItemStack(net.minecraft.world.item.Items.DIAMOND_LEGGINGS);
+                    legs.enchant(ModEnchantments.getHolder(ModEnchantments.THE_PURE), 1);
                     try {
+                        player.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 200, 1));
+                        player.addEffect(new MobEffectInstance(MobEffects.WEAKNESS, 200, 1));
+                        player.addEffect(new MobEffectInstance(MobEffects.GLOWING, 200));
+                        c.that(player.hasEffect(MobEffects.WEAKNESS), "穿戴前存在减益");
+                        player.setItemSlot(EquipmentSlot.LEGS, legs);
                         NeoForge.EVENT_BUS.post(new PlayerTickEvent.Post(player));
-                        c.that(true, "PlayerTick 未抛异常");
-                        c.note("剩余减益=" + player.getActiveEffects().size());
-                    } catch (ConcurrentModificationException e) {
-                        c.that(false, "清除减益时不得边遍历边修改集合",
-                                "抛出了 ConcurrentModificationException: " + e.getMessage());
-                    } catch (Throwable t) {
-                        // 其他异常可能是 FakePlayer 作为非真实玩家导致的, 不判失败, 但要留下证据
-                        c.note("PlayerTick 抛出其他异常(不计入判定): "
-                                + t.getClass().getSimpleName() + ": " + t.getMessage());
+                        c.that(!player.hasEffect(MobEffects.WEAKNESS) && !player.hasEffect(MobEffects.MOVEMENT_SLOWDOWN),
+                                "穿上护腿后清除两种已有减益");
+                        c.that(player.hasEffect(MobEffects.GLOWING), "保留中性效果");
+                        c.that(!player.addEffect(new MobEffectInstance(MobEffects.POISON, 100)), "拒绝新减益");
                     } finally {
                         TestWorld.stripGear(player);
                         player.removeAllEffects();

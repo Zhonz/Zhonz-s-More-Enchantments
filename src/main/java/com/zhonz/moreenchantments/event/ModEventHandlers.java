@@ -95,11 +95,10 @@ public class ModEventHandlers {
     private static final String KEY_MUST_OPEN_PATH_CD = "zhonz_must_open_path_cd";
     private static final String KEY_FLIPPING_COIN_ATTACK_STACKS = "zhonz_flipping_coin_attack_stacks";
     private static final String KEY_FLIPPING_COIN_TARGET_STACKS = "zhonz_flipping_coin_target_stacks";
-    private static final String KEY_EMERGENCY_RESCUE_CD = "zhonz_emergency_rescue_cd";
+    private static final String KEY_EMERGENCY_RESCUE_UNTIL = "zhonz_emergency_rescue_until";
     private static final String KEY_EXPLOSIVE_DAWN_RELOADING = "zhonz_explosive_dawn_reloading";
     private static final String KEY_FOREKNOWLEDGE_DODGE = "zhonz_foreknowledge_dodge_prob";
     private static final String KEY_FOREKNOWLEDGE_LAST_COMBAT = "zhonz_foreknowledge_last_combat";
-    private static final String KEY_FOREKNOWLEDGE_DODGE_APPLIED = "zhonz_foreknowledge_dodge_applied"; // last DODGE_CHANCE modifier value synced to Apothic
     private static final String BLOOD_PATH_TAG = "zhonz_blood_path_kills"; // NBT CompoundTag on weapon, keys = mob type IDs, values = kill counts (int)
     private static final String KEY_BONE_BREAK_SWITCH_TICK = "zhonz_bone_break_switch_tick"; // tick when flesh→bone switch happened
 
@@ -207,14 +206,14 @@ public class ModEventHandlers {
         return EntityDataStorage.getEntityData(entity);
     }
 
-    private static void removeEffects(LivingEntity entity, boolean beneficial) {
+    private static void removeDebuffs(LivingEntity entity) {
         // 缺陷修复(运行时已复现): 原版 getActiveEffects() 返回 activeEffects 的 live view,
         // 边遍历边 removeEffect 会在"同时存在 2 个符合条件的效果"时抛
         // ConcurrentModificationException, 而调用点在 PlayerTick 里 → 直接崩 tick。
         // 先快照再删即可(与同文件既有安全写法一致)。
         var snapshot = new java.util.ArrayList<MobEffectInstance>(entity.getActiveEffects());
         for (MobEffectInstance effect : snapshot) {
-            if (effect.getEffect().value().isBeneficial() == beneficial) {
+            if (effect.getEffect().value().getCategory() == net.minecraft.world.effect.MobEffectCategory.HARMFUL) {
                 entity.removeEffect(effect.getEffect());
             }
         }
@@ -249,11 +248,6 @@ public class ModEventHandlers {
         LivingEntity defender = event.getEntity();
         if (defender.level().isClientSide()) return;
 
-        // 缺陷修复: 事件已被取消时不得再执行"改伤害/改血量"的动作。
-        // 取消意味着这次伤害不会发生(闪避成功、或别的 mod 取消了它), 但原实现继续往下走,
-        // 于是被闪避的伤害仍会进入 tryFinale(×100000 伤害 + 扣光武器耐久)与
-        // tryHarvest(血量阈值直接处决) —— 闪避/无敌形同虚设。
-        // 同一文件 443 行在闪避判定里已用 isCanceled() 表示"闪避成功", 这里只是把同一语义补齐。
         if (event.isCanceled()) return;
 
         DamageSource source = event.getSource();
@@ -268,9 +262,6 @@ public class ModEventHandlers {
 
             // --- 1. 终结 Finale: melee weapon with attack-damage >= 7 deals 100000x damage ---
             if (!tryFinale(attacker, defender, source, rawDamage, event)) return;
-
-            // --- 3. 收割 Harvest: instant kill if post-damage HP <= 10%/20%/30% ---
-            if (!tryHarvest(attacker, defender, source, rawDamage, event)) return;
         }
 
         // --- 33. 不完整的预知眼 Incomplete Foreknowledge Eye: dodge incoming attack ---
@@ -317,27 +308,15 @@ public class ModEventHandlers {
         return false;
     }
 
-    private static boolean tryHarvest(LivingEntity attacker, LivingEntity defender, DamageSource source,
-                                      float rawDamage, LivingIncomingDamageEvent event) {
-        int harvestLevel = getMainHandEnchantmentLevel(attacker, ModEnchantments.HARVEST);
-        if (harvestLevel <= 0) return true;
-
-        float remainingHp = defender.getHealth() - rawDamage;
-        float threshold = defender.getMaxHealth() * (0.1f * harvestLevel);
-        if (LOGGER.isDebugEnabled()) {
-            LOGGER.debug("[Harvest] Pre-armor check: level={}, hp={}, rawDmg={}, remaining={}, threshold={}",
-                    harvestLevel, defender.getHealth(), rawDamage, remainingHp, threshold);
+    /** 收割按护甲、吸收和本模组增减伤结算后的余血判断，随后仍走原版免死流程。 */
+    @SubscribeEvent(priority = net.neoforged.bus.api.EventPriority.LOW)
+    public static void harvest(LivingDamageEvent.Pre event) {
+        var target = event.getEntity();
+        if (target.level().isClientSide() || !(event.getSource().getEntity() instanceof LivingEntity attacker)) return;
+        int level = getMainHandEnchantmentLevel(attacker, ModEnchantments.HARVEST);
+        if (DefenseRules.harvest(target.getHealth(), target.getMaxHealth(), event.getNewDamage(), level)) {
+            event.setNewDamage(target.getHealth());
         }
-        if (remainingHp > 0 && remainingHp <= threshold) {
-            if (LOGGER.isDebugEnabled()) {
-                LOGGER.debug("[Harvest] Triggered! Instant kill");
-            }
-            event.setCanceled(true);
-            defender.setHealth(0);
-            defender.die(source);
-            return false;
-        }
-        return true;
     }
 
     /**
@@ -381,7 +360,6 @@ public class ModEventHandlers {
         float prob = data.contains(KEY_FOREKNOWLEDGE_DODGE) ? data.getFloat(KEY_FOREKNOWLEDGE_DODGE) : 0.80f;
         float newProb = Math.max(0.0f, prob - 0.10f);
         data.putFloat(KEY_FOREKNOWLEDGE_DODGE, newProb);
-        data.putFloat(KEY_FOREKNOWLEDGE_DODGE_APPLIED, -1.0f); // 强制下次 tick 重新同步
         if (LOGGER.isDebugEnabled()) {
             // 诊断:Apothic 的属性值与该 tick 的确定性闪避判定
             var dodgeAttr = defender.getAttribute(ALObjects.Attributes.DODGE_CHANCE);
@@ -519,9 +497,9 @@ public class ModEventHandlers {
         double grace = consumeFleetingGrace(attacker);
         applyFlippingCoin(attacker, defender);
         applyGrievousWound(attacker, defender);
-        applyFinalCountdown(attacker, defender);
         applyEraseMe(attacker, defender, source);
-        double fleet = recordFleetFootsteps(attacker, amount);
+        double fleet = getSlotEnchantmentLevel(attacker, ModEnchantments.FLEET_FOOTSTEPS, EquipmentSlot.FEET) > 0
+                ? getEntityData(attacker).getFloat(KEY_FLEET_LAST_ATTACK) * 0.10D : 0;
         applyRhythm(attacker);
         applyWeepingChildIgnite(attacker, defender);
         applyBurningDusk(attacker, defender);
@@ -791,17 +769,23 @@ public class ModEventHandlers {
         Entity attackerEntity = source.getEntity();
         applyGemUmbrella(defender, attackerEntity);
         amount = applyFishballTransfer(defender, source, amount); // 转移出去的部分从本次伤害里扣除
-        applyEmergencyRescue(defender, amount);
-        // 终点倒计时: 倒计时期间累积目标受到的伤害
-        TimedCombatEffects.recordDamage(defender, amount);
         return amount;
     }
 
-    /** 伤害已扣除后再回血，避免满血时治疗被吞掉。 */
+    /** 只有实际扣血才启动计时、记录伤害和触发回复。 */
     @SubscribeEvent
-    public static void onDeepSeasGraceDamage(LivingDamageEvent.Post event) {
+    public static void afterDamage(LivingDamageEvent.Post event) {
         LivingEntity defender = event.getEntity();
-        if (defender.level().isClientSide() || !defender.isAlive() || event.getNewDamage() <= 0) return;
+        if (defender.level().isClientSide() || event.getNewDamage() <= 0) return;
+        if (event.getSource().getEntity() instanceof LivingEntity attacker) {
+            if (getSlotEnchantmentLevel(attacker, ModEnchantments.FLEET_FOOTSTEPS, EquipmentSlot.FEET) > 0) {
+                getEntityData(attacker).putFloat(KEY_FLEET_LAST_ATTACK, event.getNewDamage());
+            }
+            if (defender.isAlive()) applyFinalCountdown(attacker, defender);
+        }
+        if (!defender.isAlive()) return;
+        TimedCombatEffects.recordDamage(defender, event.getNewDamage());
+        applyEmergencyRescue(defender);
         applyDeepSeasGrace(defender);
     }
 
@@ -849,18 +833,17 @@ public class ModEventHandlers {
         return Math.max(0.0f, amount - moved);
     }
 
-    private static void applyEmergencyRescue(LivingEntity defender, float amount) {
-        if (getEnchantmentLevel(defender, ModEnchantments.EMERGENCY_RESCUE) <= 0) return;
+    private static void applyEmergencyRescue(LivingEntity defender) {
+        if (!defender.isAlive() || defender.getHealth() > 5.0F
+                || getSlotEnchantmentLevel(defender, ModEnchantments.EMERGENCY_RESCUE, EquipmentSlot.LEGS) <= 0) return;
         CompoundTag data = getEntityData(defender);
-        if (data.getInt(KEY_EMERGENCY_RESCUE_CD) > 0) return;
-        float hpAfterDamage = defender.getHealth() - amount;
-        if (hpAfterDamage > 5.0f || hpAfterDamage <= 0) return;
-
+        long now = defender.level().getGameTime();
+        if (now < data.getLong(KEY_EMERGENCY_RESCUE_UNTIL)) return;
+        data.putLong(KEY_EMERGENCY_RESCUE_UNTIL, now + 200);
         defender.addEffect(new MobEffectInstance(MobEffects.REGENERATION, 60, 2));
         for (LivingEntity nearby : getNearbySameType(defender, 10.0)) {
             nearby.addEffect(new MobEffectInstance(MobEffects.REGENERATION, 60, 2));
         }
-        data.putInt(KEY_EMERGENCY_RESCUE_CD, 200);
     }
 
     // ===================================================================
@@ -898,20 +881,6 @@ public class ModEventHandlers {
         }
     }
 
-    // --- 40. 目不能追，耳未可即: 记录本次伤害,下次攻击额外造成其10%(flat 绝对加伤 → flat_damage 通道) ---
-    private static double recordFleetFootsteps(LivingEntity attacker, float amount) {
-        if (getEnchantmentLevel(attacker, ModEnchantments.FLEET_FOOTSTEPS) <= 0) return 0.0D;
-        CompoundTag data = getEntityData(attacker);
-        float last = data.getFloat(KEY_FLEET_LAST_ATTACK);
-        float bonus = last * 0.10f;
-        // 副作用保留: 记录"本次伤害+本次加成"作为下次基准(与旧链语义一致)
-        data.putFloat(KEY_FLEET_LAST_ATTACK, amount + bonus);
-        if (LOGGER.isDebugEnabled()) {
-            LOGGER.debug("[FleetFootsteps] last={} bonus={} amount={}", last, bonus, amount);
-        }
-        return bonus;
-    }
-
     // --- 41. 节奏: 攻击间隔与记录值相差 ±0.2 秒(4 tick)内则伤害 +50% ---
     // 拆解方案(round13): 计时副作用(读/写 last/recorded)保留在此链上函数;
     // 命中判定在此完成并写 KEY_RHYTHM_HIT_ATTACK 标志, ×1.5 乘伤由
@@ -920,23 +889,13 @@ public class ModEventHandlers {
         if (getMainHandEnchantmentLevel(attacker, ModEnchantments.RHYTHM) <= 0) return;
         CompoundTag data = getEntityData(attacker);
         long now = attacker.level().getGameTime();
-        long last = data.getLong(KEY_RHYTHM_LAST_ATTACK);
-        if (last != 0) {
-            long interval = now - last;
-            int recorded = data.getInt(KEY_RHYTHM_RECORDED_INTERVAL);
-            if (recorded == 0) {
-                data.putInt(KEY_RHYTHM_RECORDED_INTERVAL, (int) interval);
-                if (LOGGER.isDebugEnabled()) {
-                    LOGGER.debug("[Rhythm] recorded interval={} ticks", interval);
-                }
-            } else if (Math.abs(interval - recorded) <= 4) {
-                if (LOGGER.isDebugEnabled()) {
-                    LOGGER.debug("[Rhythm] interval={} matches recorded={} -> +50%", interval, recorded);
-                }
+        if (data.contains(KEY_RHYTHM_LAST_ATTACK)) {
+            long interval = now - data.getLong(KEY_RHYTHM_LAST_ATTACK);
+            if (data.contains(KEY_RHYTHM_RECORDED_INTERVAL)
+                    && Math.abs(interval - data.getLong(KEY_RHYTHM_RECORDED_INTERVAL)) <= 4) {
                 data.putBoolean(KEY_RHYTHM_HIT_ATTACK, true);
-            } else if (LOGGER.isDebugEnabled()) {
-                LOGGER.debug("[Rhythm] interval={} vs recorded={} (miss)", interval, recorded);
             }
+            data.putLong(KEY_RHYTHM_RECORDED_INTERVAL, interval);
         }
         data.putLong(KEY_RHYTHM_LAST_ATTACK, now);
     }
@@ -982,12 +941,13 @@ public class ModEventHandlers {
     }
 
     // --- 48. 耐心: 盾牌, 举盾>5秒后下一次抵挡伤害不消耗耐久 ---
-    private static void tickPatience(Player player, CompoundTag data, int tickCount) {
-        boolean holding = player.isUsingItem() && player.getUseItem().is(Items.SHIELD);
-        if (getSlotEnchantmentLevel(player, ModEnchantments.PATIENCE, EquipmentSlot.OFFHAND) <= 0) {
-            data.remove(KEY_PATIENCE_HOLD_TICKS);
+    private static void tickPatience(Player player, CompoundTag data) {
+        var shield = player.getUseItem();
+        boolean holding = player.isUsingItem() && shield.is(Items.SHIELD)
+                && ModEnchantments.getLevel(shield, ModEnchantments.PATIENCE) > 0;
+        if (!holding && getMainHandEnchantmentLevel(player, ModEnchantments.PATIENCE) <= 0
+                && getSlotEnchantmentLevel(player, ModEnchantments.PATIENCE, EquipmentSlot.OFFHAND) <= 0) {
             data.remove(KEY_PATIENCE_READY);
-            return;
         }
         if (!holding) {
             data.remove(KEY_PATIENCE_HOLD_TICKS);
@@ -1323,7 +1283,7 @@ public class ModEventHandlers {
      * 5. 深海的供养: 盾牌侧回血 —— 文档 #5(ENCHANTMENTS.md:40, README.md:68)
      * 「受伤**或盾牌扛伤时**恢复生命上限 5%/10%/20% 的血量」。
      *
-     * <p>受伤侧见 {@link #onDeepSeasGraceDamage}(LivingDamageEvent.Post); 这一侧必须真的"扛住了一次伤害",
+     * <p>受伤侧见 {@link #afterDamage}(LivingDamageEvent.Post); 这一侧必须真的"扛住了一次伤害",
      * 故只能挂在盾挡事件上。完全挡下时原版不会再触发 LivingDamageEvent, 因此不会与受伤侧重复回血;
      * 部分格挡(既有格挡又有残余伤害)会两侧各触发一次, 属文档"受伤或扛伤"的并集语义。
      */
@@ -1627,7 +1587,6 @@ public class ModEventHandlers {
         CompoundTag data = player.getPersistentData();
         int tickCount = player.tickCount;
         if (live) {
-            tickScavenger(player);
             tickDeepSeasGrace(player, tickCount);
             tickLiberator(player, data);
         }
@@ -1645,14 +1604,14 @@ public class ModEventHandlers {
             tickExplosiveDawn(player);
             tickMustOpenPath(player, tickCount);
             tickIncompleteForeknowledge(player, tickCount);
-            tickEmergencyRescue(player, data);
+            applyEmergencyRescue(player);
         }
 
         EquipmentAttributeEffects.tickFleetFootsteps(player);
         EquipmentAttributeEffects.tickApex(player);
         EquipmentAttributeEffects.tickCorneredBeast(player);
         EquipmentAttributeEffects.tickViolentPulse(player);
-        if (live) tickPatience(player, data, tickCount);
+        if (live) tickPatience(player, data);
         EquipmentAttributeEffects.tickSelfBound(player);
         EquipmentAttributeEffects.tickRapidAscent(player);
         tickAcceleratedFuture(player, data);
@@ -1686,13 +1645,6 @@ public class ModEventHandlers {
         if (live) tickCooldownsAndCleanup(player, data);
     }
 
-    private static void tickScavenger(Player player) {
-        if (getSlotEnchantmentLevel(player, ModEnchantments.SCAVENGER, EquipmentSlot.HEAD) <= 0) return;
-        // 文档 #2(ENCHANTMENTS.md:24 / README.md:42):只免疫**饥饿**。
-        // 原实现连 POISON/CONFUSION 一起清除, 文档未授权, 已删。
-        if (player.hasEffect(MobEffects.HUNGER)) player.removeEffect(MobEffects.HUNGER);
-    }
-
     private static void tickDeepSeasGrace(Player player, int tickCount) {
         int level = getEnchantmentLevel(player, ModEnchantments.DEEP_SEAS_GRACE);
         if (level <= 0) return;
@@ -1720,18 +1672,17 @@ public class ModEventHandlers {
     }
 
     private static void tickThePure(Player player) {
-        if (getEnchantmentLevel(player, ModEnchantments.THE_PURE) > 0) {
-            removeEffects(player, false);
+        if (getSlotEnchantmentLevel(player, ModEnchantments.THE_PURE, EquipmentSlot.LEGS) > 0) {
+            removeDebuffs(player);
         }
     }
 
     private static void tickCrimsonHellfire(Player player, int tickCount) {
-        if (getEnchantmentLevel(player, ModEnchantments.CRIMSON_HELLFIRE) <= 0) return;
-        if (tickCount % 40 != 0) return;
+        if (tickCount % 40 != 0 || getSlotEnchantmentLevel(player, ModEnchantments.CRIMSON_HELLFIRE, EquipmentSlot.CHEST) <= 0) return;
 
         for (LivingEntity nearby : player.level().getEntitiesOfClass(LivingEntity.class,
                 player.getBoundingBox().inflate(3.75))) {
-            if (nearby != player && nearby.isAlive() && player.canAttack(nearby)) {
+            if (nearby != player && nearby.isAlive() && player.canAttack(nearby) && player.distanceToSqr(nearby) <= 3.75 * 3.75) {
                 nearby.hurt(player.damageSources().magic(), 1.0f);
             }
         }
@@ -1883,56 +1834,19 @@ public class ModEventHandlers {
         CompoundTag data = getEntityData(player);
         int level = getSlotEnchantmentLevel(player, ModEnchantments.INCOMPLETE_FOREKNOWLEDGE_EYE, EquipmentSlot.HEAD);
 
-        if (level <= 0) {
-            // 未穿戴:移除 DODGE_CHANCE 修饰,防止残留
-            if (data.getFloat(KEY_FOREKNOWLEDGE_DODGE_APPLIED) > 0) {
-                removeModifier(player, ALObjects.Attributes.DODGE_CHANCE, FOREKNOWLEDGE_DODGE_MODIFIER);
-                data.putFloat(KEY_FOREKNOWLEDGE_DODGE_APPLIED, 0);
-            }
-            return;
-        }
-
-        long lastCombat = data.getLong(KEY_FOREKNOWLEDGE_LAST_COMBAT);
-        // 恢复:停止战斗 2 秒(40 tick)后开始,每秒 +1%(0.0005/tick),约 75 秒从 0.05 回满到 0.80
-        // (符合设计"在没有受到攻击或者没有主动攻击的80秒内逐步回升概率，每秒+1%")
-        if (player.level().getGameTime() - lastCombat > 40) {
-            float prob = data.contains(KEY_FOREKNOWLEDGE_DODGE) ? data.getFloat(KEY_FOREKNOWLEDGE_DODGE) : 0.80f;
-            if (prob < 0.80f) {
-                data.putFloat(KEY_FOREKNOWLEDGE_DODGE, Math.min(0.80f, prob + 0.0005f));
-            }
-        }
-
-        // 同步当前概率到 Apothic DODGE_CHANCE 修饰(仅在变化时更新)
         float prob = data.contains(KEY_FOREKNOWLEDGE_DODGE) ? data.getFloat(KEY_FOREKNOWLEDGE_DODGE) : 0.80f;
-        float applied = data.getFloat(KEY_FOREKNOWLEDGE_DODGE_APPLIED);
-        if (Math.abs(applied - prob) > 0.0001f) {
-            data.putFloat(KEY_FOREKNOWLEDGE_DODGE_APPLIED, prob);
-            setTransient(player, ALObjects.Attributes.DODGE_CHANCE, FOREKNOWLEDGE_DODGE_MODIFIER,
-                    prob, AttributeModifier.Operation.ADD_VALUE);
-            if (LOGGER.isDebugEnabled()) {
-                // 诊断:确认修饰符是否真正作用到了属性值上
-                var attr = player.getAttribute(ALObjects.Attributes.DODGE_CHANCE);
-                LOGGER.debug("[ForeknowledgeEye] Synced dodgeChance: prob={} attrPresent={} attrValue={}",
-                        prob, attr != null, attr != null ? attr.getValue() : -1.0);
-            }
+        if (level > 0 && prob < 0.80f && player.level().getGameTime() > data.getLong(KEY_FOREKNOWLEDGE_LAST_COMBAT)) {
+            prob = Math.min(0.80f, prob + 0.0005f);
+            data.putFloat(KEY_FOREKNOWLEDGE_DODGE, prob);
         }
+        setTransient(player, ALObjects.Attributes.DODGE_CHANCE, FOREKNOWLEDGE_DODGE_MODIFIER,
+                level > 0 ? prob : 0, AttributeModifier.Operation.ADD_VALUE);
+        if (level <= 0) return;
 
         // 低闪避率时持续反胃模糊视野: 每 10 tick 施加,持续 60 tick,保证无断档且 HUD 可见
         if (prob < 0.20f && tickCount % 10 == 0) {
             player.addEffect(new MobEffectInstance(MobEffects.CONFUSION, 60, 0, false, true));
         }
-    }
-
-    private static void tickEmergencyRescue(Player player, CompoundTag data) {
-        if (getEnchantmentLevel(player, ModEnchantments.EMERGENCY_RESCUE) <= 0) return;
-        if (player.getHealth() > 5.0f) return;
-        if (data.getInt(KEY_EMERGENCY_RESCUE_CD) > 0) return;
-
-        player.addEffect(new MobEffectInstance(MobEffects.REGENERATION, 60, 2));
-        for (LivingEntity nearby : getNearbySameType(player, 10.0)) {
-            nearby.addEffect(new MobEffectInstance(MobEffects.REGENERATION, 60, 2));
-        }
-        data.putInt(KEY_EMERGENCY_RESCUE_CD, 200);
     }
 
     // --- 37→36. 断汝筋骨 → 舍吾皮肉: revert after 3 seconds (60 ticks) ---
@@ -1965,7 +1879,6 @@ public class ModEventHandlers {
     }
 
     private static void tickCooldownsAndCleanup(Player player, CompoundTag data) {
-        tickCooldown(data, KEY_EMERGENCY_RESCUE_CD);
         tickCooldown(data, KEY_MUST_OPEN_PATH_CD);
 
         long now = player.level().getGameTime();

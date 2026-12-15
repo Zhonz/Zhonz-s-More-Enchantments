@@ -145,7 +145,7 @@ public final class EventDamageConditions {
         if (armyBreakerLevel > 0) {
             float threshold = armyBreakerLevel == 1 ? 0.30f : (armyBreakerLevel == 2 ? 0.40f : 0.50f);
             float bonus = armyBreakerLevel == 1 ? 0.10f : (armyBreakerLevel == 2 ? 0.20f : 0.30f);
-            if (defender.getHealth() <= defender.getMaxHealth() * threshold) {
+            if (defender.getHealth() < defender.getMaxHealth() * threshold) {
                 percent += bonus;
             }
         }

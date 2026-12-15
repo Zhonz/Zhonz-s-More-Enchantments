@@ -36,8 +36,8 @@ public class ThePureEffectMixin {
         if (thePureLevel <= 0) return;
 
         MobEffect effect = effectInstance.getEffect().value();
-        // Block all non-beneficial effects (debuffs)
-        if (!effect.isBeneficial()) {
+        // Neutral effects are not debuffs
+        if (effect.getCategory() == net.minecraft.world.effect.MobEffectCategory.HARMFUL) {
             cir.setReturnValue(false);
         }
     }

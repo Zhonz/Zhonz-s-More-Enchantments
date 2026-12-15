@@ -31,6 +31,15 @@ public final class DefenseSuite {
             c.eq("30 秒", DefenseRules.seaFactor(600), 1.60, 1e-6);
             c.eq("封顶", DefenseRules.seaFactor(1200), 1.60, 1e-6);
         });
+        s.add("harvest", "收割按实际剩余血量判定", "包含阈值，排除零伤害", c -> {
+            for (int level = 1; level <= 3; level++) {
+                float damage = 20 - 2 * level;
+                c.that(DefenseRules.harvest(20, 20, damage, level), "恰好达到阈值 " + level);
+                c.that(!DefenseRules.harvest(20, 20, damage - 0.01F, level), "护甲减伤后高于阈值 " + level);
+            }
+            c.that(!DefenseRules.harvest(1, 20, 0, 1), "零伤害");
+            c.that(!DefenseRules.harvest(1, 20, 2, 1), "保留原有致命伤害");
+        });
         return s;
     }
 }

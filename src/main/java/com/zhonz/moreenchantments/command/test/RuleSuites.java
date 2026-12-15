@@ -343,15 +343,17 @@ public final class RuleSuites {
                 }));
 
         // ---- 破军 ----
-        s.addWorld("army_breaker_thresholds_inclusive",
-                "破军按目标血量比例判定: lvl1 阈值 30%、lvl2 40%、lvl3 50%, 判定为 <=(边界必须命中)",
-                "lvl1 恰好30%→+0.10; lvl3 恰好50%→+0.30",
+        s.addWorld("army_breaker_thresholds_strict",
+                "破军只在血量低于对应阈值时生效", "恰好等于阈值时不增伤",
                 c -> inProbe(level, (w, attacker, target) -> {
-                    float max = target.getMaxHealth();
-                    TestWorld.healthExact(target, max * 0.30F);
-                    c.eq("lvl1@30%", bonusPct(LevelStubs.of(EnchantIds.ARMY_BREAKER, 1), 0, attacker, target), 0.10D, 1.0E-4D);
-                    TestWorld.healthExact(target, max * 0.50F);
-                    c.eq("lvl3@50%", bonusPct(LevelStubs.of(EnchantIds.ARMY_BREAKER, 3), 0, attacker, target), 0.30D, 1.0E-4D);
+                    for (int rank = 1; rank <= 3; rank++) {
+                        var levels = LevelStubs.of(EnchantIds.ARMY_BREAKER, rank);
+                        float threshold = target.getMaxHealth() * ((rank + 2) / 10F);
+                        TestWorld.healthExact(target, threshold);
+                        c.eq("等于阈值 " + rank, bonusPct(levels, 0, attacker, target), 0, 1e-5);
+                        TestWorld.healthExact(target, threshold - 0.01F);
+                        c.eq("低于阈值 " + rank, bonusPct(levels, 0, attacker, target), rank / 10D, 1e-5);
+                    }
                 }));
 
         s.addWorld("army_breaker_just_above_threshold_is_zero",

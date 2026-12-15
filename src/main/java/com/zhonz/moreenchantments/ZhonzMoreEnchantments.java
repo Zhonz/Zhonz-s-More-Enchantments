@@ -31,8 +31,7 @@ public class ZhonzMoreEnchantments {
             DeferredRegister.create(Registries.ENTITY_TYPE, MODID);
 
     public static final Supplier<EntityType<ThrownMaceEntity>> THROWN_MACE_ENTITY =
-            BLOCKS.register(modEventBus);
-        ENTITY_TYPES.register("thrown_mace", () ->
+            ENTITY_TYPES.register("thrown_mace", () ->
                     EntityType.Builder.<ThrownMaceEntity>of(ThrownMaceEntity::new, MobCategory.MISC)
                             .sized(0.5F, 0.5F)
                             .clientTrackingRange(4)

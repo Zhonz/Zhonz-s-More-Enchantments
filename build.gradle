@@ -157,3 +157,8 @@ idea {
         downloadJavadoc = true
     }
 }
+
+// 仅在隔离的 GameTest 运行中加载集成测试，正式发布包不包含测试入口。
+if (providers.gradleProperty('mainGameTest').isPresent()) {
+    sourceSets.main.java.srcDir('tools/gametest')
+}

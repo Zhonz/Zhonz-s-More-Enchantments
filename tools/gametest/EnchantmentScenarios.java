@@ -80,5 +80,6 @@ public final class EnchantmentScenarios {
         helper.assertTrue(a.getValue() == 20 && b.getValue() == 20, "cross-species maximum health");
         mercy.clear();
         helper.assertTrue(a.getValue() == 30 && b.getValue() == 10, "restore original attributes");
+        FirstPartScenarios.verify(helper);
     }
 }

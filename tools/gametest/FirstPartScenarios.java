@@ -1,0 +1,122 @@
+package com.zhonz.moreenchantments.event;
+
+import com.zhonz.moreenchantments.enchantment.ModEnchantments;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.component.ItemContainerContents;
+import net.minecraft.world.item.enchantment.Enchantment;
+import net.neoforged.neoforge.common.util.FakePlayerFactory;
+import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
+
+import java.util.List;
+
+final class FirstPartScenarios {
+    private static ItemStack enchanted(Item item, ResourceKey<Enchantment> key) {
+        ItemStack stack = new ItemStack(item);
+        stack.enchant(ModEnchantments.getHolder(key), 1);
+        return stack;
+    }
+
+    static void verify(GameTestHelper helper) {
+        var data = new CompoundTag();
+        helper.assertTrue(IncomingDamageRules.updateHunt(data, 0) == 0, "hunt first contact");
+        for (int i = 1; i <= 12; i++) {
+            helper.assertTrue(IncomingDamageRules.updateHunt(data, i) == i, "hunt stacks");
+        }
+        IncomingDamageRules.expireHunt(data, 111);
+        helper.assertTrue(data.getInt(IncomingDamageRules.HUNT_STACKS) == 12, "hunt 99 ticks");
+        IncomingDamageRules.expireHunt(data, 112);
+        IncomingDamageRules.expireHunt(data, 112);
+        helper.assertTrue(data.getInt(IncomingDamageRules.HUNT_STACKS) == 11, "hunt 100 ticks");
+        helper.assertTrue(IncomingDamageRules.updateHunt(data, 312) == 9, "hunt resume");
+        helper.assertTrue(IncomingDamageRules.updateHunt(data, 313) == 10, "hunt next hit");
+        IncomingDamageRules.expireHunt(data, 1313);
+        helper.assertTrue(data.isEmpty(), "hunt cleanup");
+
+        var player = FakePlayerFactory.getMinecraft(helper.getLevel());
+        var inventory = player.getInventory();
+        var luck = player.getAttribute(Attributes.LUCK);
+        double initialLuck = luck.getBaseValue();
+        float health = player.getHealth();
+        try {
+            double speed = player.getAttributeValue(Attributes.ATTACK_SPEED);
+            var cup = enchanted(Items.STICK, ModEnchantments.GOLD_WINE_CUP);
+            helper.assertTrue(ModEnchantments.getHolder(ModEnchantments.GOLD_WINE_CUP).value()
+                    .getSupportedItems().contains(Items.STICK.builtInRegistryHolder()), "cup carrier");
+            inventory.setItem(11, cup);
+            inventory.setItem(12, cup.copy());
+            inventory.setItem(13, new ItemStack(Items.EMERALD, 2));
+            var contents = ItemContainerContents.fromItems(List.of(new ItemStack(Items.EMERALD, 3)));
+            var box = new ItemStack(Items.BLUE_SHULKER_BOX);
+            box.set(DataComponents.CONTAINER, contents);
+            inventory.setItem(14, box);
+            var chest = new ItemStack(Items.CHEST);
+            chest.set(DataComponents.CONTAINER, contents);
+            inventory.setItem(15, chest);
+            EquipmentAttributeEffects.tickGoldWineCup(player);
+            helper.assertTrue(Math.abs(player.getAttributeValue(Attributes.ATTACK_SPEED) - speed * 1.1) < 1e-5,
+                    "cup counts loose and shulker emeralds once");
+            player.setItemSlot(EquipmentSlot.CHEST, enchanted(Items.IRON_CHESTPLATE, ModEnchantments.LUXURIOUS_HOPE));
+            player.setHealth(5);
+            luck.setBaseValue(0);
+            EquipmentAttributeEffects.tickLuxuriousHope(player);
+            helper.assertTrue(luck.getValue() == 1, "luck minimum");
+            luck.setBaseValue(10);
+            EquipmentAttributeEffects.tickLuxuriousHope(player);
+            EquipmentAttributeEffects.tickLuxuriousHope(player);
+            helper.assertTrue(luck.getValue() == 12, "luck feedback");
+        } finally {
+            inventory.clearContent();
+            luck.setBaseValue(initialLuck);
+            player.setHealth(health);
+            EquipmentAttributeEffects.tickLuxuriousHope(player);
+            EquipmentAttributeEffects.tickGoldWineCup(player);
+        }
+
+        var target = helper.spawn(EntityType.COW, 2, 2, 1);
+        var a = helper.spawn(EntityType.COW, 2, 2, 2);
+        var b = helper.spawn(EntityType.COW, 2, 2, 3);
+        try {
+            var shield = enchanted(Items.SHIELD, ModEnchantments.FISHBALL);
+            a.setItemSlot(EquipmentSlot.OFFHAND, shield);
+            b.setItemSlot(EquipmentSlot.OFFHAND, shield.copy());
+            target.hurt(target.damageSources().generic(), 4);
+            helper.assertTrue(target.getHealth() == 10 && a.getHealth() == 8 && b.getHealth() == 8, "fishball split");
+            a.setItemSlot(EquipmentSlot.OFFHAND, ItemStack.EMPTY);
+            b.setItemSlot(EquipmentSlot.OFFHAND, ItemStack.EMPTY);
+            target.setItemSlot(EquipmentSlot.LEGS, enchanted(Items.IRON_LEGGINGS, ModEnchantments.EMERGENCY_RESCUE));
+            target.invulnerableTime = 0;
+            target.hurt(target.damageSources().generic(), 5);
+            helper.assertTrue(target.hasEffect(MobEffects.REGENERATION) && a.hasEffect(MobEffects.REGENERATION), "rescue");
+            target.removeEffect(MobEffects.REGENERATION);
+            target.invulnerableTime = 0;
+            target.hurt(target.damageSources().generic(), 1);
+            helper.assertTrue(!target.hasEffect(MobEffects.REGENERATION), "rescue rearm threshold");
+
+            var helmet = enchanted(Items.IRON_HELMET, ModEnchantments.DIVINE_PROTECTION);
+            helmet.setDamageValue(40);
+            target.setItemSlot(EquipmentSlot.HEAD, helmet);
+            target.setItemSlot(EquipmentSlot.OFFHAND, enchanted(Items.TOTEM_OF_UNDYING, ModEnchantments.MANIFEST));
+            var death = new LivingDeathEvent(target, target.damageSources().generic());
+            ModEventHandlers.onLivingDeath(death);
+            helper.assertTrue(death.isCanceled() && target.getHealth() == 1
+                    && helmet.getDamageValue() == 40 + (helmet.getMaxDamage() + 3) / 4, "divine cost");
+            helper.assertTrue(target.getAbsorptionAmount() == 5 && target.hasEffect(MobEffects.FIRE_RESISTANCE)
+                    && target.getEffect(MobEffects.DAMAGE_RESISTANCE).getDuration() == 600
+                    && a.hasEffect(MobEffects.MOVEMENT_SLOWDOWN), "manifest absorption");
+        } finally {
+            target.discard();
+            a.discard();
+            b.discard();
+        }
+    }
+}

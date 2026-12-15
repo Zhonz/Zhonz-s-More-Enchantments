@@ -26,7 +26,7 @@ public final class MercyAverages {
     private final List<AABB> zones = new ArrayList<>();
     private final Set<AttributeInstance> applied = java.util.Collections.newSetFromMap(new WeakHashMap<>());
 
-    private MercyAverages() {}
+    MercyAverages() {}
 
     public static void collect(ServerLevel level, BlockPos pos, int tiers) {
         if (tiers < 1) return;
@@ -39,8 +39,7 @@ public final class MercyAverages {
         var state = LEVELS.get(level);
         if (state == null) return;
         // 先整体撤销，避免把上次的均值当成本次输入。信标已拆除或关闭也会经过此处。
-        for (var instance : state.applied) instance.removeModifier(ID);
-        state.applied.clear();
+        state.clear();
         if (state.zones.isEmpty()) {
             LEVELS.remove(level);
             return;
@@ -61,7 +60,12 @@ public final class MercyAverages {
         for (var group : groups) state.average(group);
     }
 
-    private void average(Set<LivingEntity> group) {
+    void clear() {
+        for (var instance : applied) instance.removeModifier(ID);
+        applied.clear();
+    }
+
+    void average(Set<LivingEntity> group) {
         // 属性在各物种间并不齐全。只统计实际具备此属性的生物。
         var instances = new ArrayList<AttributeInstance>(group.size());
         for (var attribute : BuiltInRegistries.ATTRIBUTE.holders().toList()) {

@@ -690,12 +690,12 @@ public class ModTestCommands {
                 if (path.equals("rhythm")) {
                     // 预置记录间隔,使本次攻击直接命中节奏判定
                     getFakeData(fakePlayer).putLong("zhonz_rhythm_last_attack", level.getGameTime() - 40);
-                    getFakeData(fakePlayer).putInt("zhonz_rhythm_recorded_interval", 40);
+                    getFakeData(fakePlayer).putLong("zhonz_rhythm_recorded_interval", 40);
                 }
                 if (path.equals("keen_will")) {
                     // 预置 1 层锐意, 验证武器基础攻击 +1
                     getFakeData(fakePlayer).putInt("zhonz_keen_stacks", 1);
-                    getFakeData(fakePlayer).putInt("zhonz_keen_last_tick", fakePlayer.tickCount);
+                    getFakeData(fakePlayer).putLong("zhonz_keen_last_tick", level.getGameTime());
                 }
 
                 // 应用 tick 属性类附魔(顶点/自缚者/加速的未来/目不能追/神咒等)

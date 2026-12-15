@@ -1,12 +1,16 @@
 {
   "replace": false,
   "values": [
-    "zhonz_more_enchantments:scavenger",
+    "zhonz_more_enchantments:auto_merge",
     "zhonz_more_enchantments:charger",
+    "zhonz_more_enchantments:farmer_overseer",
+    "zhonz_more_enchantments:photophile",
+    "zhonz_more_enchantments:photophobe",
+    "zhonz_more_enchantments:primal_suffering",
+    "zhonz_more_enchantments:rhythm",
+    "zhonz_more_enchantments:scavenger",
     "zhonz_more_enchantments:self_doubt",
     "zhonz_more_enchantments:suppression",
-    "zhonz_more_enchantments:rhythm",
-    "zhonz_more_enchantments:primal_suffering",
     "zhonz_more_enchantments:titan"
   ]
 }

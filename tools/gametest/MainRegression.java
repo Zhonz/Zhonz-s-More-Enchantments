@@ -12,6 +12,7 @@ public final class MainRegression {
     @GameTest(templateNamespace = "minecraft", template = "village/plains/houses/plains_small_house_1")
     public static void mainRegression(GameTestHelper helper) {
         var level = helper.getLevel();
+        com.zhonz.moreenchantments.event.EnchantmentScenarios.verify(helper);
         var suites = new java.util.ArrayList<TestKit.Suite>();
         suites.addAll(RuleSuites.all(level));
         suites.addAll(AuditRegressionSuites.all(level));

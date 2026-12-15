@@ -510,9 +510,9 @@ public class ModEventHandlers {
         applyPaleMidnightMark(attacker, defender);
         if (attacker instanceof Player p) {
             CompoundTag pdata = p.getPersistentData();
-            applyKeenWill(p, pdata, p.tickCount); // 叠层并立即把基础攻击+1 同步到 ATTACK_DAMAGE
+            tickKeenWill(p, pdata, true); // 叠层并立即把基础攻击+1 同步到 ATTACK_DAMAGE
             WinterMark.apply(LEVELS, p, defender);
-            gainShatterStack(p, pdata, p.tickCount);
+            tickShatter(p, pdata, true);
             tryHeavenChain(defender, source);
         }
         return DamageSettlement.attack(EVENT_COND_CTX, attacker, defender, amount,
@@ -1078,62 +1078,48 @@ public class ModEventHandlers {
     }
 
     // --- 68. "?!合合!?": 挖掘工具, 主手自动合成背包矿物块 ---
-    private static void tickAutoMerge(Player player, int tickCount) {
-        if (tickCount % 10 != 0) return;
-        ItemStack hand = player.getMainHandItem();
-        if (hand.getEnchantmentLevel(ModEnchantments.getHolder(ModEnchantments.AUTO_MERGE)) <= 0) return;
-        java.util.Map<Item, Item> recipes = getMergeRecipes();
-        for (java.util.Map.Entry<Item, Item> e : recipes.entrySet()) {
-            Item source = e.getKey();
-            Item result = e.getValue();
-            int count = 0;
-            for (int i = 0; i < player.getInventory().getContainerSize(); i++) {
-                ItemStack stack = player.getInventory().getItem(i);
-                if (!stack.isEmpty() && stack.is(source)) count += stack.getCount();
-            }
-            if (count >= 9) {
-                int toRemove = 9;
-                for (int i = 0; i < player.getInventory().getContainerSize() && toRemove > 0; i++) {
-                    ItemStack stack = player.getInventory().getItem(i);
-                    if (!stack.isEmpty() && stack.is(source)) {
-                        int take = Math.min(stack.getCount(), toRemove);
-                        stack.shrink(take);
-                        toRemove -= take;
-                    }
-                }
-                // 缺陷修复: 扣料后必须检查产物是否真的进了背包。
-                // Inventory.add 在满包时返回 false 且什么都不放, 原实现丢掉了返回值 →
-                // 9 个材料被吞掉、产物凭空消失。现在放不下就直接掉在玩家脚下(用户口径: 绝不吞材料)。
-                ItemStack merged = new ItemStack(result, 1);
-                if (!player.getInventory().add(merged)) {
-                    player.drop(merged, false);
-                }
-                if (LOGGER.isDebugEnabled()) LOGGER.debug("[AutoMerge] merged 9x{} -> {}", source, result);
-                break;
-            }
-        }
-    }
+    private record Compression(Item result, int cost) {}
+    private static final java.util.Map<Item, Compression> MERGES = java.util.Map.ofEntries(
+            java.util.Map.entry(Items.RAW_IRON, new Compression(Items.RAW_IRON_BLOCK, 9)),
+            java.util.Map.entry(Items.RAW_GOLD, new Compression(Items.RAW_GOLD_BLOCK, 9)),
+            java.util.Map.entry(Items.RAW_COPPER, new Compression(Items.RAW_COPPER_BLOCK, 9)),
+            java.util.Map.entry(Items.COAL, new Compression(Items.COAL_BLOCK, 9)),
+            java.util.Map.entry(Items.IRON_INGOT, new Compression(Items.IRON_BLOCK, 9)),
+            java.util.Map.entry(Items.GOLD_INGOT, new Compression(Items.GOLD_BLOCK, 9)),
+            java.util.Map.entry(Items.COPPER_INGOT, new Compression(Items.COPPER_BLOCK, 9)),
+            java.util.Map.entry(Items.NETHERITE_INGOT, new Compression(Items.NETHERITE_BLOCK, 9)),
+            java.util.Map.entry(Items.DIAMOND, new Compression(Items.DIAMOND_BLOCK, 9)),
+            java.util.Map.entry(Items.EMERALD, new Compression(Items.EMERALD_BLOCK, 9)),
+            java.util.Map.entry(Items.LAPIS_LAZULI, new Compression(Items.LAPIS_BLOCK, 9)),
+            java.util.Map.entry(Items.REDSTONE, new Compression(Items.REDSTONE_BLOCK, 9)),
+            java.util.Map.entry(Items.QUARTZ, new Compression(Items.QUARTZ_BLOCK, 4)),
+            java.util.Map.entry(Items.AMETHYST_SHARD, new Compression(Items.AMETHYST_BLOCK, 4)),
+            java.util.Map.entry(Items.SNOWBALL, new Compression(Items.SNOW_BLOCK, 4)),
+            java.util.Map.entry(Items.BONE_MEAL, new Compression(Items.BONE_BLOCK, 9)),
+            java.util.Map.entry(Items.SLIME_BALL, new Compression(Items.SLIME_BLOCK, 9)));
 
-    private static java.util.Map<Item, Item> getMergeRecipes() {
-        java.util.Map<Item, Item> m = new java.util.HashMap<>();
-        m.put(Items.RAW_IRON, Items.RAW_IRON_BLOCK);
-        m.put(Items.RAW_GOLD, Items.RAW_GOLD_BLOCK);
-        m.put(Items.RAW_COPPER, Items.RAW_COPPER_BLOCK);
-        m.put(Items.COAL, Items.COAL_BLOCK);
-        m.put(Items.IRON_INGOT, Items.IRON_BLOCK);
-        m.put(Items.GOLD_INGOT, Items.GOLD_BLOCK);
-        m.put(Items.COPPER_INGOT, Items.COPPER_BLOCK);
-        m.put(Items.NETHERITE_INGOT, Items.NETHERITE_BLOCK);
-        m.put(Items.DIAMOND, Items.DIAMOND_BLOCK);
-        m.put(Items.EMERALD, Items.EMERALD_BLOCK);
-        m.put(Items.LAPIS_LAZULI, Items.LAPIS_BLOCK);
-        m.put(Items.REDSTONE, Items.REDSTONE_BLOCK);
-        m.put(Items.QUARTZ, Items.QUARTZ_BLOCK);
-        m.put(Items.AMETHYST_SHARD, Items.AMETHYST_BLOCK);
-        m.put(Items.SNOWBALL, Items.SNOW_BLOCK);
-        m.put(Items.BONE, Items.BONE_BLOCK);
-        m.put(Items.SLIME_BALL, Items.SLIME_BLOCK);
-        return m;
+    private static void tickAutoMerge(Player player, int tickCount) {
+        if (tickCount % 10 != 0 || getMainHandEnchantmentLevel(player, ModEnchantments.AUTO_MERGE) == 0) return;
+        var inventory = player.getInventory();
+        var counts = new java.util.HashMap<Item, Integer>();
+        for (int i = 0; i < inventory.getContainerSize(); i++) {
+            var stack = inventory.getItem(i);
+            if (stack.isEmpty() || !stack.getComponentsPatch().isEmpty()) continue;
+            var recipe = MERGES.get(stack.getItem());
+            if (recipe == null || counts.merge(stack.getItem(), stack.getCount(), Integer::sum) < recipe.cost()) continue;
+            Item source = stack.getItem();
+            int remaining = recipe.cost();
+            for (int j = 0; j <= i && remaining > 0; j++) {
+                var material = inventory.getItem(j);
+                if (!material.is(source) || !material.getComponentsPatch().isEmpty()) continue;
+                int used = Math.min(remaining, material.getCount());
+                material.shrink(used);
+                remaining -= used;
+            }
+            ItemStack result = new ItemStack(recipe.result());
+            if (!inventory.add(result)) player.drop(result, false);
+            return;
+        }
     }
 
     // --- 69. 农场主的监督: 锄头破坏农作物自动补种 ---
@@ -1164,19 +1150,20 @@ public class ModEventHandlers {
         net.minecraft.core.BlockPos pos = event.getPos();
         var cropState = crop.defaultBlockState();
         final Item seedItem = seed;
-        sl.getServer().execute(() -> {
-            if (!sl.getBlockState(pos).isAir()) {
+        // execute 在服务器线程可能立即运行。排队到当前破坏操作返回之后。
+        sl.getServer().tell(new net.minecraft.server.TickTask(sl.getServer().getTickCount(), () -> {
+            if (player.level() != sl || !player.isAlive() || !sl.getBlockState(pos).isAir()
+                    || !cropState.canSurvive(sl, pos)) {
                 return; // 方块还在: 破坏没生效/被取消, 不该补种
             }
             for (int i = 0; i < player.getInventory().getContainerSize(); i++) {
                 ItemStack stack = player.getInventory().getItem(i);
                 if (!stack.isEmpty() && stack.is(seedItem)) {
-                    stack.shrink(1);
-                    sl.setBlockAndUpdate(pos, cropState);
+                    if (sl.setBlockAndUpdate(pos, cropState)) stack.shrink(1);
                     break;
                 }
             }
-        });
+        }));
     }
 
     // --- 70. 花圃: 靴子, 附近3-4格随机生成花 ---
@@ -1631,13 +1618,13 @@ public class ModEventHandlers {
         }
         EquipmentAttributeEffects.tickGoldWineCup(player);
         if (live) tickBoneBreakRevert(player, data);
-        tickKeenWill(player, data, tickCount);
+        tickKeenWill(player, data, false);
         tickSharpen(player);
         tickHyperthymesia(player);
         if (live) {
             tickEternalStanding(player);
             tickSolemnMourning(player);
-            tickShatter(player, data, tickCount);
+            tickShatter(player, data, false);
         }
         tickSojourner(player, live);
         EquipmentAttributeEffects.tickBonuses(player);
@@ -1732,9 +1719,13 @@ public class ModEventHandlers {
     }
 
     @SuppressWarnings("deprecation")
+    private static final String HANG_GRANTED_FLIGHT = "zhonz_hang_granted_flight";
+
     private static void tickHang(Player player, int tickCount) {
+        var data = player.getPersistentData();
         if (!WeepingFireHelper.hasHangInInventory(player)) {
-            // Strip granted flight if the player no longer carries Hang
+            if (!data.getBoolean(HANG_GRANTED_FLIGHT)) return;
+            data.remove(HANG_GRANTED_FLIGHT);
             if (player.isCreative() || player.isSpectator()) return;
             // mayfly is marked @Deprecated in 1.21.1 but is still the only field that gates player flight.
             if (!player.getAbilities().mayfly) return;
@@ -1746,9 +1737,11 @@ public class ModEventHandlers {
 
         player.addEffect(new MobEffectInstance(MobEffects.DAMAGE_RESISTANCE, 40, 4, false, false));
         // mayfly is marked @Deprecated in 1.21.1 but is still the only field that gates player flight.
-        player.getAbilities().mayfly = true;
-        player.getAbilities().flying = true;
-        player.onUpdateAbilities();
+        if (!player.getAbilities().mayfly) {
+            data.putBoolean(HANG_GRANTED_FLIGHT, true);
+            player.getAbilities().mayfly = true;
+            player.onUpdateAbilities();
+        }
         player.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SPEED, 40, 6, false, false));
         player.addEffect(new MobEffectInstance(MobEffects.DAMAGE_BOOST, 40, 254, false, false));
 
@@ -1760,7 +1753,7 @@ public class ModEventHandlers {
                 // LivingEntity.tick 会提前返回 → 留下永远不死不掉的"幽灵实体"。
                 // kill() 内部走 hurt(damageSources().genericKill(), MAX) , 与 /kill 同语义:
                 // 完整走一遍死亡流程(事件+掉落+移除)。
-                if (hostile.isAlive()) hostile.kill();
+                if (hostile.isAlive() && player.distanceToSqr(hostile) <= 35 * 35) hostile.kill();
             }
         }
     }
@@ -1976,47 +1969,31 @@ public class ModEventHandlers {
     // --- 77. 锐意: 武器基础攻击(ATTACK_DAMAGE)临时+1/层, 10秒, 可叠加 ---
     private static final ResourceLocation KEEN_WILL_ATTACK_MODIFIER = rl("keen_will_attack");
 
-    private static void applyKeenWill(Player attacker, CompoundTag data, int tickCount) {
-        if (getMainHandEnchantmentLevel(attacker, ModEnchantments.KEEN_WILL) <= 0) return;
-        // 攻击命中先叠一层, 武器基础攻击 +1(通过 ATTACK_DAMAGE 属性体现, 见 tickKeenWill)
-        gainKeenStack(attacker, data, tickCount);
-        // 立刻同步属性(本次后续结算即可读到)
-        tickKeenWill(attacker, data, tickCount);
+    private static int refreshStacks(Player player, CompoundTag data, String key, String lastKey,
+                                     int duration, int cap, boolean hit) {
+        long now = player.level().getGameTime();
+        int stacks = data.getInt(key);
+        long age = now - data.getLong(lastKey);
+        if (age < 0 || age >= duration) stacks = 0;
+        if (hit) {
+            if (stacks < cap) stacks++;
+            data.putInt(key, stacks);
+            data.putLong(lastKey, now);
+        } else if (stacks == 0 && data.contains(key)) {
+            data.remove(key);
+            data.remove(lastKey);
+        }
+        return stacks;
     }
 
-    private static void tickKeenWill(Player player, CompoundTag data, int tickCount) {
-        if (getMainHandEnchantmentLevel(player, ModEnchantments.KEEN_WILL) <= 0) {
-            if (data.getInt(KEY_KEEN_STACKS) != 0) {
-                data.remove(KEY_KEEN_STACKS);
-            }
-            setTransient(player, Attributes.ATTACK_DAMAGE, KEEN_WILL_ATTACK_MODIFIER, 0,
-                    AttributeModifier.Operation.ADD_VALUE);
-            return;
-        }
-        // 10 秒(200 tick)无新攻击则清空
-        int lastTick = data.getInt(KEY_KEEN_LAST);
-        int stacks = data.getInt(KEY_KEEN_STACKS);
-        if (stacks > 0 && tickCount - lastTick > 200) {
+    private static void tickKeenWill(Player player, CompoundTag data, boolean hit) {
+        boolean equipped = getMainHandEnchantmentLevel(player, ModEnchantments.KEEN_WILL) > 0;
+        if (!equipped) {
             data.remove(KEY_KEEN_STACKS);
-            stacks = 0;
+            data.remove(KEY_KEEN_LAST);
         }
-        // 武器基础攻击力 +每层1(这是加在原版攻击伤害属性上的"面板+1")
-        // README.md:686 / ENCHANTMENTS.md:512 明写「武器的**面板上的攻击力** +1」—— 文档要的就是
-        // 属性面板数值本身(韧度/面板展示/其他 mod 读取), 故这里是唯一"故意共用 ATTACK_DAMAGE"的加伤, 不做迁移。
-        setTransient(player, Attributes.ATTACK_DAMAGE, KEEN_WILL_ATTACK_MODIFIER, stacks,
-                AttributeModifier.Operation.ADD_VALUE);
-        if (LOGGER.isDebugEnabled() && stacks > 0) {
-            LOGGER.debug("[KeenWill] stacks={}, ATTACK_DAMAGE now={}", stacks,
-                    player.getAttributeValue(Attributes.ATTACK_DAMAGE));
-        }
-    }
-
-    private static void gainKeenStack(Player player, CompoundTag data, int tickCount) {
-        if (getMainHandEnchantmentLevel(player, ModEnchantments.KEEN_WILL) <= 0) return;
-        int stacks = data.getInt(KEY_KEEN_STACKS) + 1;
-        if (stacks > 20) stacks = 20; // 防止无限膨胀
-        data.putInt(KEY_KEEN_STACKS, stacks);
-        data.putInt(KEY_KEEN_LAST, tickCount);
+        int stacks = equipped ? refreshStacks(player, data, KEY_KEEN_STACKS, KEY_KEEN_LAST, 200, 20, hit) : 0;
+        setTransient(player, Attributes.ATTACK_DAMAGE, KEEN_WILL_ATTACK_MODIFIER, stacks, AttributeModifier.Operation.ADD_VALUE);
     }
 
     // --- 78. 锋化: 攻击获得武器耐久%×0.4 的护甲撕裂(ARMOR_PIERCE 属性) ---
@@ -2115,21 +2092,9 @@ public class ModEventHandlers {
     }
 
     // --- 84. 粉碎: 每次攻击获得 4% 保护撕裂(PROT_PIERCE), 5秒可叠加刷新 ---
-    private static void gainShatterStack(Player player, CompoundTag data, int tickCount) {
-        if (getMainHandEnchantmentLevel(player, ModEnchantments.SHATTER) <= 0) return;
-        // README.md:744 / ENCHANTMENTS.md:555 只写「可叠加, 每次叠加重置时间」, 未给上限 → 移除原 10 层封顶。
-        int stacks = data.getInt(KEY_SHATTER_STACKS) + 1;
-        data.putInt(KEY_SHATTER_STACKS, stacks);
-        data.putInt(KEY_SHATTER_LAST, tickCount);
-    }
-
-    private static void tickShatter(Player player, CompoundTag data, int tickCount) {
-        int stacks = data.getInt(KEY_SHATTER_STACKS);
-        if (stacks <= 0) return;
-        if (tickCount - data.getInt(KEY_SHATTER_LAST) > 100) { // 5秒过期
-            data.remove(KEY_SHATTER_STACKS);
-            stacks = 0;
-        }
+    private static void tickShatter(Player player, CompoundTag data, boolean attacking) {
+        boolean hit = attacking && getMainHandEnchantmentLevel(player, ModEnchantments.SHATTER) > 0;
+        int stacks = refreshStacks(player, data, KEY_SHATTER_STACKS, KEY_SHATTER_LAST, 100, Integer.MAX_VALUE, hit);
         setTransient(player, ALObjects.Attributes.PROT_PIERCE, SHATTER_PIERCE,
                 stacks * 0.04, AttributeModifier.Operation.ADD_VALUE);
     }

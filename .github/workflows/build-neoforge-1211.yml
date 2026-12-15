@@ -23,7 +23,12 @@ jobs:
       - name: Check enchantments and defense rules
         run: python3 tools/check-main.py
       - name: Build main mod
-        run: bash gradlew --no-daemon --max-workers=2 build
+        run: |
+          set -o pipefail
+          bash gradlew --no-daemon --max-workers=2 build 2>&1 | tee "$RUNNER_TEMP/build.log" || {
+            grep -A4 'error:' "$RUNNER_TEMP/build.log" | head -60 | while read -r line; do echo "::error::$line"; done
+            exit 1
+          }
       - name: Verify packaged mod
         run: |
           set -eu

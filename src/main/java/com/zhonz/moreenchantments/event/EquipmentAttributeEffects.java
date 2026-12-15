@@ -6,6 +6,8 @@ import com.zhonz.moreenchantments.enchantment.ModEnchantments;
 import dev.shadowsoffire.apothic_attributes.api.ALObjects;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.tags.EnchantmentTags;
+import net.minecraft.world.item.enchantment.ItemEnchantments;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.player.Player;
@@ -170,17 +172,21 @@ final class EquipmentAttributeEffects {
         setTransient(player, Attributes.ATTACK_SPEED, ETIQUETTE_ATTACK_SPEED_MODIFIER, count * 0.2, ADD_MULTIPLIED_BASE);
     }
 
+    private static boolean hasCurse(ItemEnchantments enchantments) {
+        if (enchantments == null) return false;
+        for (var entry : enchantments.entrySet()) {
+            if (entry.getKey().is(EnchantmentTags.CURSE)) return true;
+        }
+        return false;
+    }
+
     static void tickPerfunctory(Player player) {
-        // 同一物品即使带有多个诅咒也只计一次。Holder 仅在本次背包遍历期间复用。
-        var divine = ModEnchantments.getHolder(ModEnchantments.DIVINE_CURSE);
-        var bound = ModEnchantments.getHolder(ModEnchantments.SELF_BOUND);
-        var perfunctory = ModEnchantments.getHolder(ModEnchantments.PERFUNCTORY);
         var inventory = player.getInventory();
         int count = 0;
         for (int i = 0; i < inventory.getContainerSize(); i++) {
             var stack = inventory.getItem(i);
-            if (!stack.isEmpty() && (stack.getEnchantmentLevel(divine) > 0
-                    || stack.getEnchantmentLevel(bound) > 0 || stack.getEnchantmentLevel(perfunctory) > 0)) count++;
+            if (!stack.isEmpty() && (hasCurse(stack.get(DataComponents.ENCHANTMENTS))
+                    || hasCurse(stack.get(DataComponents.STORED_ENCHANTMENTS)))) count++;
         }
         double mult = -0.2 * count;
         setTransient(player, Attributes.MOVEMENT_SPEED, PERFUNCTORY_MOVE_MODIFIER, mult, ADD_MULTIPLIED_BASE);

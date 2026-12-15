@@ -1,6 +1,6 @@
 {
   "description": { "translate": "enchantment.zhonz_more_enchantments.titan" },
-  "supported_items": "#zhonz_more_enchantments:enchantable/melee_weapon",
+  "supported_items": "#zhonz_more_enchantments:enchantable/all_weapon",
   "weight": 5, "max_level": 1,
   "min_cost": { "base": 10, "per_level_above_first": 5 },
   "max_cost": { "base": 25, "per_level_above_first": 10 },

@@ -222,7 +222,7 @@ public class ModTestCommands {
             return Items.BOW; // 远程武器附魔
         }
         if (enchantPath.equals("thirty_million_turns")) {
-            return Items.NETHER_STAR; // 附魔在下界之星上
+            return Items.DRAGON_EGG;
         }
         if (enchantPath.equals("mercy_equal")) {
             return Items.ENCHANTED_BOOK; // 慈悲携带在附魔书上, 右键信标消耗
@@ -547,7 +547,7 @@ public class ModTestCommands {
         Holder<Enchantment> enchantHolder = resolveEnchant(context);
         if (enchantHolder == null) return 0;
 
-        // 按附魔自动选择载体(与 testall 的 getTestWeapon 一致): 三千万转→下界之星、
+        // 按附魔自动选择载体(与 testall 的 getTestWeapon 一致): 三千万转→龙蛋、
         // 慈悲→附魔书、铸就全一城盾→盾牌、远程附魔→弓/弩/三叉戟、其余→钻石剑。
         ItemStack weapon = new ItemStack(getTestWeapon(enchantId.getPath()));
         if (weapon.is(Items.ENCHANTED_BOOK)) {
@@ -1363,7 +1363,7 @@ public class ModTestCommands {
      *   <li>{@code flag_roundtrip} —— 写待重置标记 → {@code applyPendingReset} 消费:
      *       断言世界被重建、标记被销、保留份仍在(即"下次启动执行"的整条链路)</li>
      *   <li>{@code thirty_million_gives_book} / {@code thirty_million_requires_egg} ——
-     *       #87 三千万转(唯一正途获取"永劫回归"): 带附魔的下界之星右键**龙蛋**给书, 并消耗星与龙蛋;
+     *       #87 三千万转(唯一正途获取"永劫回归"): 下界之星右键**附魔龙蛋**给书, 并消耗星与龙蛋;
      *       右键普通方块不给书(反例)</li>
      * </ol>
      *
@@ -1496,11 +1496,11 @@ public class ModTestCommands {
         } else {
             boolean ok7 = thirtyMillionCase(level, fp, turns, eternal, true);
             lines.add((ok7 ? "PASS " : "FAIL ")
-                    + "thirty_million_gives_book: 附魔下界之星右键龙蛋 → 获得永劫回归附魔书(星与龙蛋都被消耗)");
+                    + "thirty_million_gives_book: 下界之星右键附魔龙蛋 → 获得永劫回归附魔书(星与龙蛋都被消耗)");
             if (ok7) passed++;
             boolean ok8 = thirtyMillionCase(level, fp, turns, eternal, false);
             lines.add((ok8 ? "PASS " : "FAIL ")
-                    + "thirty_million_requires_egg: 同样持星右键普通方块 → 不给书(反例)");
+                    + "thirty_million_requires_egg: 同样持星右键未附魔龙蛋 → 不给书(反例)");
             if (ok8) passed++;
         }
 
@@ -1523,12 +1523,12 @@ public class ModTestCommands {
                                              boolean onEgg) {
         double x = 0.5, y = 200.0, z = 0.5;
         net.minecraft.core.BlockPos pos = net.minecraft.core.BlockPos.containing(x, y, z);
-        level.setBlockAndUpdate(pos, (onEgg ? net.minecraft.world.level.block.Blocks.DRAGON_EGG
-                : net.minecraft.world.level.block.Blocks.STONE).defaultBlockState());
+        level.setBlockAndUpdate(pos, (onEgg ? com.zhonz.moreenchantments.ZhonzMoreEnchantments.ENCHANTED_EGG.get()
+                : net.minecraft.world.level.block.Blocks.DRAGON_EGG).defaultBlockState());
 
         fp.getInventory().clearContent();
         ItemStack star = new ItemStack(Items.NETHER_STAR);
-        star.enchant(turns, 1);
+
         fp.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND, star);
 
         net.minecraft.world.phys.BlockHitResult hit = new net.minecraft.world.phys.BlockHitResult(
@@ -1541,14 +1541,13 @@ public class ModTestCommands {
         boolean gotBook = false;
         for (int i = 0; i < fp.getInventory().getContainerSize(); i++) {
             ItemStack s = fp.getInventory().getItem(i);
-            if (s.is(Items.ENCHANTED_BOOK) && s.getEnchantmentLevel(eternal) > 0) {
+            if (s.is(Items.ENCHANTED_BOOK) && s.getOrDefault(net.minecraft.core.component.DataComponents.STORED_ENCHANTMENTS, net.minecraft.world.item.enchantment.ItemEnchantments.EMPTY).getLevel(eternal) > 0) {
                 gotBook = true;
                 break;
             }
         }
         boolean starConsumed = fp.getMainHandItem().isEmpty();
-        boolean eggRemoved = !level.getBlockState(pos)
-                .is(net.minecraft.world.level.block.Blocks.DRAGON_EGG);
+        boolean eggRemoved = level.getBlockState(pos).isAir();
         LOGGER.info("[EternalTest] thirty_million onEgg={} gotBook={} canceled={} starConsumed={} eggRemoved={}",
                 onEgg, gotBook, event.isCanceled(), starConsumed, eggRemoved);
 
@@ -1556,7 +1555,7 @@ public class ModTestCommands {
         fp.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND, ItemStack.EMPTY);
         level.removeBlock(pos, false);
 
-        // 2026-09 口径变更(用户确认): 成功产出附魔书后, **被附魔的下界之星与被右键的龙蛋都被消耗**;
+        // 2026-09 口径变更(用户确认): 成功产出附魔书后, **下界之星与被右键的附魔龙蛋都被消耗**;
         // 反例(普通方块)下不该给书, 也不该消耗任何材料。
         return onEgg
                 ? (gotBook && starConsumed && eggRemoved && event.isCanceled())

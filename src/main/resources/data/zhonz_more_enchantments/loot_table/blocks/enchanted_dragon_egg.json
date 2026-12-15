@@ -1,0 +1,15 @@
+{
+  "type": "minecraft:block",
+  "pools": [{
+    "rolls": 1,
+    "entries": [{
+      "type": "minecraft:item",
+      "name": "minecraft:dragon_egg",
+      "functions": [{
+        "function": "minecraft:set_enchantments",
+        "enchantments": {"zhonz_more_enchantments:thirty_million_turns": 1}
+      }]
+    }],
+    "conditions": [{"condition": "minecraft:survives_explosion"}]
+  }]
+}

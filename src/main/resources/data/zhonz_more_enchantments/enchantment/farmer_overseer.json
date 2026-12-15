@@ -1,6 +1,6 @@
 {
   "description": { "translate": "enchantment.zhonz_more_enchantments.farmer_overseer" },
-  "supported_items": "#minecraft:enchantable/mining",
+  "supported_items": "#minecraft:hoes",
   "weight": 5, "max_level": 1,
   "min_cost": { "base": 15, "per_level_above_first": 0 },
   "max_cost": { "base": 30, "per_level_above_first": 0 },

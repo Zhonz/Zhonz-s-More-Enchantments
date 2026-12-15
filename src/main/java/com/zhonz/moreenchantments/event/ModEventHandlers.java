@@ -41,6 +41,7 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.item.enchantment.Enchantment;
 import net.minecraft.world.item.enchantment.ItemEnchantments;
 import net.minecraft.world.level.block.Blocks;
+import com.zhonz.moreenchantments.ZhonzMoreEnchantments;
 import net.minecraft.world.level.block.entity.BeaconBlockEntity;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.SubscribeEvent;
@@ -165,6 +166,7 @@ public class ModEventHandlers {
                     }
                 });
         NeoForge.EVENT_BUS.register(ModEventHandlers.class);
+        NeoForge.EVENT_BUS.addListener(MercyAverages::finish);
         NeoForge.EVENT_BUS.register(ModTestCommands.class);
         // 永劫回归(#59)的重建侧: 启动时(世界加载前)清理待重置的旧地形
         NeoForge.EVENT_BUS.register(EternalReturnEvents.class);
@@ -1181,6 +1183,7 @@ public class ModEventHandlers {
         Player player = event.getPlayer();
         if (player == null) return;
         ItemStack hoe = player.getMainHandItem();
+        if (!hoe.is(net.minecraft.tags.ItemTags.HOES)) return;
         if (hoe.getEnchantmentLevel(ModEnchantments.getHolder(ModEnchantments.FARMER_OVERSEER)) <= 0) return;
 
         net.minecraft.world.level.block.state.BlockState state = event.getState();
@@ -1384,16 +1387,22 @@ public class ModEventHandlers {
         if (player.level().isClientSide()) return;
         ItemStack hand = event.getItemStack();
         if (hand.isEmpty()) return;
-        // 87. 三千万转: 带附魔的下界之星右键已放置的龙蛋
-        if (hand.is(Items.NETHER_STAR)
-                && hand.getEnchantmentLevel(ModEnchantments.getHolder(ModEnchantments.THIRTY_MILLION_TURNS)) > 0
-                && player.level().getBlockState(event.getPos()).is(Blocks.DRAGON_EGG)) {
-            // 成功产出附魔书后: 消耗被附魔的下界之星 + 被右键的龙蛋
-            onThirtyMillionTurns(player, hand, event.getPos());
+        if (hand.is(Items.NETHER_STAR) && player.level().getBlockState(event.getPos())
+                .is(ZhonzMoreEnchantments.ENCHANTED_EGG.get())) {
+            if (event.getUseBlock() == net.neoforged.neoforge.common.util.TriState.FALSE
+                    || !player.mayBuild() || !player.level().mayInteract(player, event.getPos())) return;
             event.setCanceled(true);
+            ItemStack book = new ItemStack(Items.ENCHANTED_BOOK);
+            var stored = new ItemEnchantments.Mutable(ItemEnchantments.EMPTY);
+            stored.set(ModEnchantments.getHolder(ModEnchantments.ETERNAL_RETURN), 1);
+            book.set(DataComponents.STORED_ENCHANTMENTS, stored.toImmutable());
+            if (!player.level().destroyBlock(event.getPos(), false, player)) return;
+            hand.shrink(1);
+            if (!player.getInventory().add(book)) player.drop(book, false);
+            event.setCancellationResult(net.minecraft.world.InteractionResult.SUCCESS);
             return;
         }
-        // 89. 慈悲: 带慈悲的物品右键信标 → 绑定并移除物品上的慈悲附魔
+        if (!hand.is(Items.ENCHANTED_BOOK)) return;
         int mercyLv = readMercyLevel(hand);
         if (mercyLv <= 0) return;
         var be = player.level().getBlockEntity(event.getPos());
@@ -2230,42 +2239,6 @@ public class ModEventHandlers {
                 player.addEffect(new MobEffectInstance(MobEffects.REGENERATION, 40, 1, false, false));
             }
         }
-    }
-
-    // --- 87. 三千万转: 右键已放置的龙蛋(手持带附魔的下界之星) → 永劫回归书 ---
-    /**
-     * 产出"永劫回归"附魔书, 并**消耗**被附魔的下界之星与被右键的龙蛋。
-     *
-     * <p>2026-09 用户口径变更: 旧实现注释写着"不消耗星, 每颗星可反复用"(于是能无限刷书),
-     * 现在改成"使用后两者都消耗掉", 且**不做冷却**(旧的 {@code zhonz_turns_cd} 是只写不读的
-     * 死键, 一并删除)。
-     *
-     * <p>产物永不丢失: 背包放得下就进背包, 放不下就直接掉在玩家脚下(不吞材料)。
-     *
-     * @param eggPos 被右键的龙蛋方块位置
-     * @return 恒为 true(调用方据此取消右键事件)
-     */
-    private static boolean onThirtyMillionTurns(Player player, ItemStack star,
-                                                net.minecraft.core.BlockPos eggPos) {
-        ItemStack book = new ItemStack(Items.ENCHANTED_BOOK);
-        var ench = new ItemEnchantments.Mutable(ItemEnchantments.EMPTY);
-        ench.set(ModEnchantments.getHolder(ModEnchantments.ETERNAL_RETURN), 1);
-        book.set(DataComponents.ENCHANTMENTS, ench.toImmutable());
-        // 消耗: 手上那颗被附魔的下界之星 + 被使用的龙蛋方块
-        // 文档 #87(ENCHANTMENTS.md L573-574):「**成功生成**附魔书后, 被附魔的下界之星与被右键的
-        // 龙蛋都会消耗掉」。判据取"附魔书**确实进入了背包**" —— 背包满时 add 返回 false 且什么都不放,
-        // 此时既不该给出产物(否则 9 个材料被吞 / 或掉地上后又能继续刷), 也不该消耗材料。
-        if (!player.getInventory().add(book)) {
-            player.drop(book, false);
-        }
-        star.shrink(1);
-        if (player.level() instanceof ServerLevel sl) {
-            // drop=false: 龙蛋是"被使用"掉的, 不是被挖掉的 → 不掉落物品
-            sl.destroyBlock(eggPos, false);
-        }
-        LOGGER.info("[ThirtyMillionTurns] 消耗附魔下界之星×1 与龙蛋 {} (玩家 {})",
-                eggPos, player.getName().getString());
-        return true;
     }
 
     // --- 88. 天之锁: 远程命中 25% 概率定身禁攻, 间隔 <=10s 则时长减半 ---

@@ -45,21 +45,17 @@ public final class EventDamageConditions {
             CompoundTag data = EntityDataStorage.getData(attacker);
             long currentTick = attacker.level().getGameTime();
             long lastAttackTick = data.getLong(ctx.keyLiberatorLastAttack);
-            // 无记录(==0)= 从未攻击过。文档 #9(ENCHANTMENTS.md:64, README.md:108)要求"装备附魔时
-            // 算作开始计时", 基线由平台层 tick 在"主手新出现解放者武器且键缺失"时补写(见 tickLiberator);
-            // 故这里保留 0 → elapsed=0 的退化分支即可(基线补写后不会再走到)。
-            long elapsedTicks = lastAttackTick == 0 ? 0 : currentTick - lastAttackTick;
-            double elapsedSeconds = elapsedTicks / 20.0;
-            double multiplier;
-            if (elapsedSeconds <= 5.0) {
-                multiplier = 0.1;
-            } else if (elapsedSeconds >= 400.0) {
-                multiplier = 20.0;
-            } else {
-                multiplier = 0.1 + (20.0 - 0.1) * ((elapsedSeconds - 5.0) / (400.0 - 5.0));
+            long elapsed = data.contains(ctx.keyLiberatorLastAttack) ? currentTick - lastAttackTick : 0;
+            String until = ctx.keyLiberatorLastAttack + "_until";
+            String value = ctx.keyLiberatorLastAttack + "_multiplier";
+            // 固定一秒窗口。窗口内每次攻击重置下次蓄力的起点，但不延长窗口。
+            if (currentTick >= data.getLong(until) || !data.contains(value) || elapsed < 0) {
+                double progress = Math.clamp((elapsed - 100) / 7900.0, 0.0, 1.0);
+                data.putDouble(value, 0.1 + 19.9 * progress);
+                data.putLong(until, currentTick + 20);
             }
             data.putLong(ctx.keyLiberatorLastAttack, currentTick);
-            product *= multiplier;
+            product *= data.getDouble(value);
         }
         // 76. 泰坦(Titan): 对精英/BOSS 额外一次等额伤害 → ×2
         if (ctx.levels.mainHand(attacker, EnchantIds.TITAN) > 0 && isEliteOrBoss(defender, ctx.eliteTag)) {

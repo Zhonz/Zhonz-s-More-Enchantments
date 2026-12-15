@@ -448,6 +448,20 @@ public final class RuleSuites {
                     c.eq("1000s 上限", mult(lib, attacker, target, 20000), 20.0D, 1.0E-3D);
                 }));
 
+        s.addWorld("liberator_keeps_one_second_window",
+                "解放者在首击后的一秒内保持倍率", "不会在第二击立刻降至 0.1，也不会刷新窗口",
+                c -> inProbe(level, (w, attacker, target) -> {
+                    var lib = LevelStubs.of(EnchantIds.LIBERATOR, 1);
+                    var data = EntityDataStorage.getData(attacker);
+                    long now = attacker.level().getGameTime();
+                    c.eq("首击", mult(lib, attacker, target, 8000), 20, 1e-5);
+                    data.putLong(K_LIBERATOR + "_until", now + 1);
+                    c.eq("末刻", mult(lib, attacker, target), 20, 1e-5);
+                    c.eq("到期时间不变", data.getLong(K_LIBERATOR + "_until"), now + 1);
+                    data.putLong(K_LIBERATOR + "_until", now);
+                    c.eq("过期", mult(lib, attacker, target), 0.1, 1e-5);
+                }));
+
         s.addWorld("liberator_under_5_seconds_is_a_penalty",
                 "解放者冷却未到 5 秒时是 ×0.1 惩罚 —— 必须确认它不会变成 0 或负数",
                 "1s→0.1 且 >0",
@@ -549,11 +563,6 @@ public final class RuleSuites {
                 "雪的伤: 雪天那一半按 README.md:648 改走 Apothic CRIT_DAMAGE(+50%), 事件乘伤通道只剩\"与雪的殇同附魔\"的冰霜增伤 ×1.5",
                 "雪天+雪的伤→1.0(乘伤通道无贡献), 雪天+雪的伤+雪的殇→1.5",
                 c -> inProbe(level, (w, attacker, target) -> {
-                    boolean raining = attacker.level().isRaining();
-                    if (!raining) {
-                        c.skip("当前非雨天: 需先执行 /weather rain 并等待 rainLevel 上升后重跑本用例");
-                        return;
-                    }
                     c.eq("雪的伤", mult(LevelStubs.of(EnchantIds.SNOW_WOUND, 1), attacker, target), 1.0D, 1.0E-6D);
                     c.eq("雪的伤+雪的殇",
                             mult(LevelStubs.of(EnchantIds.SNOW_WOUND, 1).mainHand(EnchantIds.SNOW_SORROW, 1), attacker, target),
@@ -649,6 +658,7 @@ public final class RuleSuites {
         if (seed == 0L) {
             seed = -1L;
         }
+        EntityDataStorage.getData(attacker).remove(K_LIBERATOR + "_until");
         EntityDataStorage.getData(attacker).putLong(K_LIBERATOR, seed);
         return mult(levels, attacker, defender);
     }

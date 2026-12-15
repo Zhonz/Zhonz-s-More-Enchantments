@@ -13,9 +13,7 @@ public final class MainRegression {
     public static void mainRegression(GameTestHelper helper) {
         var level = helper.getLevel();
         com.zhonz.moreenchantments.event.EnchantmentScenarios.verify(helper);
-        var suites = new java.util.ArrayList<TestKit.Suite>();
-        suites.addAll(RuleSuites.all(level));
-        suites.addAll(AuditRegressionSuites.all(level));
+        var suites = TestRegistry.all(level);
         var summary = new TestKit.Runner(System.out::println, true).run(suites, "");
         System.out.println("MAIN_REGRESSION " + summary.line());
         helper.assertTrue(summary.green() && summary.pass > 0, summary.line());

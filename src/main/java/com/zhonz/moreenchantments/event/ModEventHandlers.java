@@ -220,16 +220,12 @@ public class ModEventHandlers {
     }
 
     private static boolean isMeleeWeapon(ItemStack stack) {
-        if (stack.isEmpty()) return false;
-        Item item = stack.getItem();
-        return item != Items.BOW && item != Items.CROSSBOW && item != Items.TRIDENT
-                && item != Items.FISHING_ROD;
+        return stack.is(net.minecraft.tags.ItemTags.SWORDS) || stack.is(net.minecraft.tags.ItemTags.AXES)
+                || stack.is(Items.MACE);
     }
 
     private static boolean isRangedWeapon(ItemStack stack) {
-        if (stack.isEmpty()) return false;
-        Item item = stack.getItem();
-        return item == Items.BOW || item == Items.CROSSBOW || item == Items.TRIDENT;
+        return stack.is(Items.BOW) || stack.is(Items.CROSSBOW) || stack.is(Items.TRIDENT);
     }
 
     private static void tickCooldown(CompoundTag data, String key) {
@@ -1653,7 +1649,7 @@ public class ModEventHandlers {
      */
     private static void tickLiberator(Player player, CompoundTag data) {
         if (getMainHandEnchantmentLevel(player, ModEnchantments.LIBERATOR) <= 0) return;
-        if (data.getLong(KEY_LIBERATOR_LAST_ATTACK) == 0L) {
+        if (!data.contains(KEY_LIBERATOR_LAST_ATTACK)) {
             data.putLong(KEY_LIBERATOR_LAST_ATTACK, player.level().getGameTime());
         }
     }
@@ -1718,9 +1714,9 @@ public class ModEventHandlers {
         }
     }
 
-    @SuppressWarnings("deprecation")
     private static final String HANG_GRANTED_FLIGHT = "zhonz_hang_granted_flight";
 
+    @SuppressWarnings("deprecation")
     private static void tickHang(Player player, int tickCount) {
         var data = player.getPersistentData();
         if (!WeepingFireHelper.hasHangInInventory(player)) {

@@ -120,6 +120,22 @@ final class FirstPartScenarios {
         var a = helper.spawn(EntityType.COW, 2, 2, 2);
         var b = helper.spawn(EntityType.COW, 2, 2, 3);
         try {
+            var crit = a.getAttribute(dev.shadowsoffire.apothic_attributes.api.ALObjects.Attributes.CRIT_CHANCE);
+            if (crit != null) crit.setBaseValue(0);
+            a.setItemSlot(EquipmentSlot.CHEST, enchanted(Items.IRON_CHESTPLATE, ModEnchantments.FLEETING_GRACE));
+            a.hurt(a.damageSources().generic(), 1);
+            a.invulnerableTime = 0;
+            a.hurt(a.damageSources().generic(), 2);
+            b.hurt(b.damageSources().mobAttack(a), 1);
+            helper.assertTrue(b.getHealth() == 3, "grace accumulated");
+            b.invulnerableTime = 0;
+            b.hurt(b.damageSources().mobAttack(a), 1);
+            helper.assertTrue(b.getHealth() == 2, "grace consumed once");
+            a.setItemSlot(EquipmentSlot.CHEST, ItemStack.EMPTY);
+            a.setHealth(10);
+            b.setHealth(10);
+            a.invulnerableTime = 0;
+            b.invulnerableTime = 0;
             var shield = enchanted(Items.SHIELD, ModEnchantments.FISHBALL);
             a.setItemSlot(EquipmentSlot.OFFHAND, shield);
             b.setItemSlot(EquipmentSlot.OFFHAND, shield.copy());

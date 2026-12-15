@@ -47,6 +47,7 @@ import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
+import net.neoforged.neoforge.common.damagesource.DamageContainer.Reduction;
 import net.neoforged.neoforge.event.entity.living.LivingDamageEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
 import net.neoforged.neoforge.event.entity.living.LivingHealEvent;
@@ -486,13 +487,14 @@ public class ModEventHandlers {
 
         // 每次命中独立计算固定加伤。下方范围攻击会同步触发新的伤害事件。
         double sanction = sanctionDamage(attacker, defender);
+        // 在溅射触发嵌套命中前保留给直接目标。
+        double grace = consumeFleetingGrace(attacker);
         applyMySeaDomainMark(attacker, defender);
         applyAreaStrike(attacker, defender, source, mainHand, amount);
         applySelfDoubt(attacker, defender);
         applyBloodWeepCost(attacker);
         applySuppression(attacker, defender);
         amount = applyExplosiveDawn(attacker, defender, source, mainHand, amount);
-        double grace = consumeFleetingGrace(attacker);
         applyFlippingCoin(attacker, defender);
         applyGrievousWound(attacker, defender);
         applyEraseMe(attacker, defender, source);
@@ -589,7 +591,10 @@ public class ModEventHandlers {
         long now = defender.level().getGameTime();
         int percent = last == null || now - last.tick() >= 200 ? 40 : Math.min(75, last.percent() + 5);
         hits.put(attacker, new ShellHit(now, percent));
-        float reduced = event.getOriginalDamage() - event.getContainer().getBlockedDamage() - event.getNewDamage();
+        // 只返还实体防御实际减免的部分，排除盾挡和受击无敌帧。
+        var damage = event.getContainer();
+        float reduced = damage.getReduction(Reduction.ARMOR) + damage.getReduction(Reduction.ENCHANTMENTS)
+                + damage.getReduction(Reduction.MOB_EFFECTS) + damage.getReduction(Reduction.INNATE_RESISTANCE);
         return Math.max(0, reduced) * percent / 100;
     }
 

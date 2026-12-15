@@ -114,6 +114,28 @@ public final class AuditRegressionSuites {
                     }
                 });
 
+        suite.addWorld("fractional_durability",
+                "单点消耗也按比例累计，鱼丸直接承接损耗", "五次消耗一点，转移十次消耗一点",
+                c -> {
+                    try (TestWorld world = new TestWorld(level, level.getSharedSpawnPos())) {
+                        var target = world.zombie();
+                        TestWorld.stripGear(target);
+                        var boots = new ItemStack(net.minecraft.world.item.Items.IRON_BOOTS);
+                        boots.enchant(ModEnchantments.getHolder(ModEnchantments.ETERNAL_STANDING), 1);
+                        TestWorld.equip(target, EquipmentSlot.FEET, boots);
+                        for (int i = 0; i < 5; i++) boots.hurtAndBreak(1, target, EquipmentSlot.FEET);
+                        c.eq("永恒屹立", boots.getDamageValue(), 1);
+                        var chest = new ItemStack(net.minecraft.world.item.Items.IRON_CHESTPLATE);
+                        chest.enchant(ModEnchantments.getHolder(ModEnchantments.FISHBALL), 1);
+                        TestWorld.equip(target, EquipmentSlot.CHEST, chest);
+                        var sword = new ItemStack(net.minecraft.world.item.Items.IRON_SWORD);
+                        TestWorld.mainHand(target, sword);
+                        for (int i = 0; i < 10; i++) sword.hurtAndBreak(1, target, EquipmentSlot.MAINHAND);
+                        c.eq("主手无损", sword.getDamageValue(), 0);
+                        c.eq("鱼丸代扣", chest.getDamageValue(), 1);
+                    }
+                });
+
         suite.addWorld("toughness_actual_break",
                 "坚韧限制单次耐久损耗，只在盾牌实际损坏时提供临时属性",
                 "单次最多扣 49%，剩余 1 点时无加成，破损后护甲和韧性各加 20",

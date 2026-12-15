@@ -1458,7 +1458,7 @@ public class ModEventHandlers {
     }
 
     private static boolean tryReturnFromHell(LivingEntity entity, LivingDeathEvent event) {
-        int returnFromHellLevel = getEnchantmentLevel(entity, ModEnchantments.RETURN_FROM_HELL);
+        int returnFromHellLevel = getSlotEnchantmentLevel(entity, ModEnchantments.RETURN_FROM_HELL, EquipmentSlot.FEET);
         if (returnFromHellLevel <= 0) return false;
 
         // 文档 #24(ENCHANTMENTS.md:143 / README.md:236):「受到致命伤害时抵消这次伤害并使血量回满,
@@ -1471,8 +1471,8 @@ public class ModEventHandlers {
 
         ItemStack boots = entity.getItemBySlot(EquipmentSlot.FEET);
         if (!boots.isEmpty() && boots.isDamageableItem()) {
-            int newDamage = boots.getDamageValue() + (boots.getMaxDamage() - boots.getDamageValue()) / 2;
-            boots.setDamageValue(newDamage);
+            int cost = (boots.getMaxDamage() - boots.getDamageValue() + 1) / 2;
+            boots.hurtAndBreak(cost, entity, EquipmentSlot.FEET);
         }
         if (entity.level() instanceof ServerLevel serverLevel) {
             serverLevel.playSound(null, entity.getX(), entity.getY(), entity.getZ(),
@@ -1497,7 +1497,7 @@ public class ModEventHandlers {
             entity.addEffect(new MobEffectInstance(MobEffects.DAMAGE_RESISTANCE, 400, 1));
             entity.addEffect(new MobEffectInstance(MobEffects.FIRE_RESISTANCE, 400, 0));
             if (armor.isDamageableItem()) {
-                armor.hurtAndBreak((armor.getMaxDamage() - armor.getDamageValue()) / 4, entity, slot);
+                armor.hurtAndBreak((armor.getMaxDamage() - armor.getDamageValue() + 3) / 4, entity, slot);
             }
             if (entity.level() instanceof ServerLevel serverLevel) {
                 serverLevel.playSound(null, entity.getX(), entity.getY(), entity.getZ(),
@@ -1580,7 +1580,6 @@ public class ModEventHandlers {
             tickProphetsCall(player, tickCount);
             tickFoolsMask(player, data, tickCount);
             tickHang(player, tickCount);
-            tickFishball(player, tickCount);
         }
         EquipmentAttributeEffects.tickDivineCurse(player, live && tickCount % 20 == 0);
         if (live) {
@@ -1754,47 +1753,6 @@ public class ModEventHandlers {
         }
     }
 
-    private static void tickFishball(Player player, int tickCount) {
-        if (getEnchantmentLevel(player, ModEnchantments.FISHBALL) <= 0) return;
-
-        // 十倍耐久由 ItemStackDurabilityMixin 实现(鱼丸物品耐久消耗降至 1/10); 此处不再被动回复。
-
-        // Locate a single Fishball piece to act as the durability sink. Prefer equipped chest, then offhand.
-        ItemStack fishballStack = player.getItemBySlot(EquipmentSlot.CHEST);
-        EquipmentSlot fishballSlot = hasFishball(fishballStack) ? EquipmentSlot.CHEST : null;
-        if (fishballSlot == null) {
-            ItemStack offhand = player.getItemBySlot(EquipmentSlot.OFFHAND);
-            if (hasFishball(offhand)) {
-                fishballStack = offhand;
-                fishballSlot = EquipmentSlot.OFFHAND;
-            }
-        }
-        if (fishballSlot == null || !fishballStack.isDamageableItem()) return;
-
-        CompoundTag fishballData = getEntityData(player);
-        for (EquipmentSlot slot : EquipmentSlot.values()) {
-            if (slot == fishballSlot) continue;
-            ItemStack stack = player.getItemBySlot(slot);
-            if (stack.isEmpty() || !stack.isDamageableItem()) continue;
-
-            String key = "zhonz_fishball_last_damage_" + slot.getName();
-            int currentDamage = stack.getDamageValue();
-            int lastDamage = fishballData.contains(key) ? fishballData.getInt(key) : currentDamage;
-            fishballData.putInt(key, currentDamage);
-
-            if (currentDamage <= lastDamage) continue;
-            int absorb = Math.min(currentDamage - lastDamage, fishballStack.getMaxDamage() - fishballStack.getDamageValue());
-            if (absorb <= 0) continue;
-
-            stack.setDamageValue(currentDamage - absorb);
-            fishballStack.setDamageValue(fishballStack.getDamageValue() + absorb);
-            if (LOGGER.isDebugEnabled()) {
-                LOGGER.debug("[Fishball] 吸收{}点耐久, 物品从{}恢复, 鱼丸消耗到{}",
-                        absorb, currentDamage - absorb, fishballStack.getDamageValue());
-            }
-        }
-    }
-
     private static void tickExplosiveDawn(Player player) {
         int level = getMainHandEnchantmentLevel(player, ModEnchantments.EXPLOSIVE_DAWN);
         CompoundTag data = getEntityData(player);
@@ -1890,10 +1848,6 @@ public class ModEventHandlers {
                                        ResourceLocation id) {
         var instance = entity.getAttribute(attr);
         if (instance != null) instance.removeModifier(id);
-    }
-
-    private static boolean hasFishball(ItemStack stack) {
-        return !stack.isEmpty() && stack.getEnchantmentLevel(ModEnchantments.getHolder(ModEnchantments.FISHBALL)) > 0;
     }
 
     // ===================================================================

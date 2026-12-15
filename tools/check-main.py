@@ -34,7 +34,52 @@ def check_resources():
             key = f"enchantment.{MOD}.{identifier}"
             if data["description"].get("translate") != key or not lang.get(key):
                 raise ValueError(f"{locale}: {key}")
+    check_descriptions(definitions)
     print("91 enchantment definitions, Java keys and names OK", flush=True)
+
+
+def check_descriptions(definitions):
+    """Validate machine-readable promises from both documents, excluding design placeholders."""
+    def entries(filename):
+        sections = re.split(r"^### ", (ROOT / filename).read_text(encoding="utf-8-sig"), flags=re.M)[1:]
+        return [section for section in sections if "**可附魔**" in section or "**效果**" in section]
+
+    tags = RES / "data/minecraft/tags/enchantment"
+    groups = {name: set(read(tags / (name + ".json"))["values"])
+              for name in ("treasure", "non_treasure", "curse")}
+    carriers = {
+        "护腿": "leg_armor", "头盔": "head_armor", "胸甲": "chest_armor",
+        "靴子": "foot_armor", "鞋子": "foot_armor", "盾牌": "shield", "三叉戟": "trident",
+        "龙蛋": "dragon_egg", "下界之星": "nether_star", "锄头": "hoes", "重锤": "mace",
+        "武器": "all_weapon", "近战武器": "melee_weapon", "远程武器": "ranged_weapon",
+        "盔甲和盾牌": "armor_and_shield", "胸甲和盾牌": "armor_chest_and_shield",
+        "山羊角": "goat_horn", "弩": "crossbow", "不死图腾": "totem", "挖掘工具": "mining",
+    }
+    seen = set()
+    for readme, design in zip(entries("README.md"), entries("ENCHANTMENTS.md"), strict=True):
+        name = design.split("`")[1]
+        data = definitions[name]
+        if name in seen:
+            raise ValueError(f"Duplicate design entry {name}")
+        seen.add(name)
+        carrier = re.search(r"可附魔\*\*:(.+)", design)[1].strip()
+        expected = carriers.get(carrier)
+        if expected and data["supported_items"].split("/")[-1].split(":")[-1] != expected:
+            raise ValueError(f"{name}: expected {carrier}, got {data['supported_items']}")
+        for section in (readme, design):
+            rarity = re.search(r"稀有度\*\*[:：](.+)", section)
+            if not rarity:
+                continue
+            text = rarity[1]
+            for label, tag in (("普通附魔", "non_treasure"), ("宝藏附魔", "treasure"), ("诅咒附魔", "curse")):
+                if text.startswith(label) and f"{MOD}:{name}" not in groups[tag]:
+                    raise ValueError(f"{name}: {label} missing from {tag}")
+            for label, level in (("两级", 2), ("三级", 3)):
+                if label in text and data["max_level"] != level:
+                    raise ValueError(f"{name}: expected {level} levels")
+    if seen != set(definitions) or groups["treasure"] & groups["non_treasure"]:
+        raise ValueError("Document coverage or rarity conflict")
+    print(f"Both documents cover {len(seen)} definitions; declared rarity, levels and known carriers OK")
 
 
 def check_defense():

@@ -3,6 +3,7 @@ package com.zhonz.moreenchantments.neoforge.mixin;
 import com.zhonz.moreenchantments.enchantment.ModEnchantments;
 import com.zhonz.moreenchantments.common.storage.EntityDataStorage;
 import com.zhonz.moreenchantments.event.TimedCombatEffects;
+import com.zhonz.moreenchantments.event.DurabilityRules;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundEvents;
@@ -44,7 +45,7 @@ public class ItemStackDurabilityMixin {
         if (entity == null || !(entity.level() instanceof ServerLevel level)) return;
 
         // 耐心: 举盾超过5秒后,下一次抵挡伤害不消耗盾牌耐久
-        if (self.is(Items.SHIELD)) {
+        if (self.is(Items.SHIELD) && entity.isBlocking() && entity.getUseItem() == self) {
             int patienceLevel = self.getEnchantmentLevel(ModEnchantments.getHolder(ModEnchantments.PATIENCE));
             if (patienceLevel > 0) {
                 CompoundTag patienceData = EntityDataStorage.getEntityData(entity);
@@ -63,15 +64,12 @@ public class ItemStackDurabilityMixin {
             return;
         }
 
-        // 千万年永恒屹立: 耐久消耗 -80%
+        if (entity.hasInfiniteMaterials()) return;
         int originalAmount = amount;
-        if (self.getEnchantmentLevel(ModEnchantments.getHolder(ModEnchantments.ETERNAL_STANDING)) > 0) {
-            amount = Math.max(1, (int) Math.ceil(amount * 0.2));
-        }
-
-        // 鱼丸: 自身耐久变为十倍 → 耐久消耗降至 1/10
-        if (self.getEnchantmentLevel(ModEnchantments.getHolder(ModEnchantments.FISHBALL)) > 0) {
-            amount = Math.max(1, (int) Math.ceil(amount * 0.1));
+        amount = DurabilityRules.cost(self, entity, amount);
+        if (amount == 0) {
+            ci.cancel();
+            return;
         }
 
         boolean tough = self.getEnchantmentLevel(ModEnchantments.getHolder(ModEnchantments.TOUGHNESS)) > 0;

@@ -34,6 +34,14 @@ public final class ManifestHelper {
     private ManifestHelper() {
     }
 
+    public static void applyTotemEffects(LivingEntity entity) {
+        entity.setHealth(1.0f);
+        entity.removeAllEffects();
+        entity.addEffect(new MobEffectInstance(MobEffects.REGENERATION, 900, 1));
+        entity.addEffect(new MobEffectInstance(MobEffects.ABSORPTION, 100, 1));
+        entity.addEffect(new MobEffectInstance(MobEffects.FIRE_RESISTANCE, 800, 0));
+    }
+
     /** 该物品是否为带「于此显圣」的不死图腾。 */
     public static boolean hasManifest(ItemStack stack) {
         return !stack.isEmpty() && stack.is(Items.TOTEM_OF_UNDYING)
@@ -53,10 +61,15 @@ public final class ManifestHelper {
      */
     public static void burst(LivingEntity self) {
         for (LivingEntity e : self.level().getEntitiesOfClass(LivingEntity.class, self.getBoundingBox().inflate(RADIUS))) {
-            if (e != self && e.isAlive()) {
+            if (e != self && e.isAlive() && self.distanceToSqr(e) <= RADIUS * RADIUS) {
                 e.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, SLOW_TICKS, 10, false, false));
             }
         }
+        float absorption = self.getMaxHealth() * 0.5F;
+        int amplifier = Math.max(0, (int) Math.ceil(absorption / 4) - 1);
+        self.removeEffect(MobEffects.ABSORPTION);
+        self.addEffect(new MobEffectInstance(MobEffects.ABSORPTION, RESISTANCE_TICKS, amplifier, false, false));
+        self.setAbsorptionAmount(absorption);
         self.addEffect(new MobEffectInstance(MobEffects.DAMAGE_RESISTANCE, RESISTANCE_TICKS, 4, false, false));
     }
 }

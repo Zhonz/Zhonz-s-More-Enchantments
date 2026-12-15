@@ -13,6 +13,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.projectile.Projectile;
+import net.minecraft.world.entity.projectile.AbstractArrow;
 import net.minecraft.world.entity.projectile.ThrownTrident;
 import net.minecraft.world.item.ItemStack;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
@@ -91,19 +92,26 @@ public final class WeepingFireHelper {
         try {
             DamageSourceTypeAccessor accessor = (DamageSourceTypeAccessor) (Object) source;
             accessor.zhonz$setDamageType(holder);
-            // 这两个字段与旧实现 new DamageSource(holder, attacker, attacker) 的第 2/3 参数严格对齐:
-            // "谁打的"口径完全不变(近战/投射物的 getEntity()/getDirectEntity()、死亡消息 %2$s/%3$s
-            // 参数与 .item 变体判定都同前)。真正被保留下来的只有 : 对象身份、子类身份与子类私有状态、
-            // 以及 damageSourcePosition(旧实现新建对象会把它丢成 null)。
-            accessor.zhonz$setDirectEntity(attacker);
+            // 冰霜箭与三叉戟保留投射物，后续冬痕判定使用发射时的武器。
+            if (!holder.is(FROST) || !(source.getDirectEntity() instanceof AbstractArrow)) {
+                accessor.zhonz$setDirectEntity(attacker);
+            }
             accessor.zhonz$setCausingEntity(attacker);
             return source;
         } catch (Throwable t) {
-            return new DamageSource(holder, attacker, attacker);
+            return new DamageSource(holder, holder.is(FROST) ? source.getDirectEntity() : attacker, attacker);
         }
     }
 
     private record AttackerType(LivingEntity attacker, ResourceKey<DamageType> typeKey, float multiplier) {
+    }
+
+    public static ItemStack snowWeapon(DamageSource source, LivingEntity attacker) {
+        if (source.getDirectEntity() instanceof AbstractArrow arrow) {
+            ItemStack weapon = arrow.getWeaponItem();
+            if (weapon != null && !weapon.isEmpty()) return weapon;
+        }
+        return attacker.getMainHandItem();
     }
 
     private static AttackerType findWielderType(DamageSource source) {
@@ -135,7 +143,7 @@ public final class WeepingFireHelper {
                 if (hasEnchant(shooter, EquipmentSlot.MAINHAND, ModEnchantments.WEEPING_CHILD)) {
                     return new AttackerType(shooter, WEEPING_FIRE, 1.0f);
                 }
-                if (hasEnchant(shooter, EquipmentSlot.MAINHAND, ModEnchantments.SNOW_WOUND)) {
+                if (ModEnchantments.getLevel(snowWeapon(source, shooter), ModEnchantments.SNOW_WOUND) > 0) {
                     return new AttackerType(shooter, FROST, 1.0f);
                 }
                 if (wearsUnyieldingFate(shooter)) {

@@ -25,6 +25,7 @@
         "DragonEggPlacementMixin",
         "BeaconMercyMixin"
     ],
+    "client": ["HaloLightMixin", "HaloArmorMixin"],
     "injectors": {
         "defaultRequire": 1
     }

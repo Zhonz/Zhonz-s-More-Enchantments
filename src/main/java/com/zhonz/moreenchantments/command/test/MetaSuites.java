@@ -761,7 +761,7 @@ public final class MetaSuites {
     /** 可附魔物品集合里的第一个具体物品。 */
     private static Item firstItem(HolderSet<Item> set) {
         for (Holder<Item> holder : set) {
-            return holder.value();
+            if (holder.value() != net.minecraft.world.item.Items.AIR) return holder.value();
         }
         return null;
     }

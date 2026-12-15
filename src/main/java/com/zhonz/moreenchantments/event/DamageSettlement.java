@@ -44,7 +44,7 @@ final class DamageSettlement {
     }
 
     static float attack(EventDamageContext context, LivingEntity attacker, LivingEntity defender,
-                        float amount, FlatDamage flat) {
+                        float amount, boolean snowCombo, FlatDamage flat) {
         var multiplier = attacker.getAttribute(ZhonzAttributes.DAMAGE_MULTIPLIER);
         var bonus = attacker.getAttribute(ZhonzAttributes.BONUS_DAMAGE);
         var fixed = flat.isEmpty() ? null : attacker.getAttribute(ZhonzAttributes.FLAT_DAMAGE);
@@ -53,7 +53,7 @@ final class DamageSettlement {
             UnifiedDamageEngine.setFlatDamage(fixed, FLAT_GRACE, flat.grace());
             UnifiedDamageEngine.setFlatDamage(fixed, FLAT_FLEET, flat.fleet());
             UnifiedDamageEngine.applyEventMultiplierTemporary(multiplier, ATTACK_MULT,
-                    EventDamageConditions.computeConditionalMultiplier(context, attacker, defender));
+                    EventDamageConditions.computeConditionalMultiplier(context, attacker, defender, snowCombo));
             UnifiedDamageEngine.applyEventBonusTemporary(bonus, ATTACK_BONUS,
                     EventDamageConditions.computeBonusPercent(context, attacker, defender));
             return UnifiedDamageEngine.settle(attacker.getName().getString(), amount,

@@ -31,7 +31,7 @@ import net.minecraft.world.item.component.CustomData;
 import net.minecraft.world.entity.ai.attributes.Attribute;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
-import net.minecraft.world.entity.item.ItemEntity;
+import java.util.WeakHashMap;
 import net.minecraft.world.entity.monster.Monster;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.player.Inventory;
@@ -89,13 +89,11 @@ public class ModEventHandlers {
     // ===== Persistent Data Keys =====
     private static final String KEY_LIBERATOR_LAST_ATTACK = "zhonz_liberator_last_attack";
     private static final String KEY_FLEETING_GRACE_STORED = "zhonz_fleeting_grace_stored";
-    private static final String KEY_SHELL_STRIP_RAW = "zhonz_shell_strip_raw";
     private static final String KEY_FOOLS_MASK_LUCKY = "zhonz_fools_mask_lucky";
     private static final String KEY_FOOLS_MASK_CHANGE_TICK = "zhonz_fools_mask_change_tick";
     private static final String KEY_MUST_OPEN_PATH_CD = "zhonz_must_open_path_cd";
     private static final String KEY_FLIPPING_COIN_ATTACK_STACKS = "zhonz_flipping_coin_attack_stacks";
     private static final String KEY_FLIPPING_COIN_TARGET_STACKS = "zhonz_flipping_coin_target_stacks";
-    private static final String KEY_EMERGENCY_RESCUE_UNTIL = "zhonz_emergency_rescue_until";
     private static final String KEY_EXPLOSIVE_DAWN_RELOADING = "zhonz_explosive_dawn_reloading";
     private static final String KEY_FOREKNOWLEDGE_DODGE = "zhonz_foreknowledge_dodge_prob";
     private static final String KEY_FOREKNOWLEDGE_LAST_COMBAT = "zhonz_foreknowledge_last_combat";
@@ -184,7 +182,7 @@ public class ModEventHandlers {
         EntityType<?> type = center.getType();
         List<LivingEntity> result = new ArrayList<>();
         for (LivingEntity living : center.level().getEntitiesOfClass(LivingEntity.class, center.getBoundingBox().inflate(radius))) {
-            if (living != center && living.isAlive() && living.getType() == type) {
+            if (living != center && living.isAlive() && living.getType() == type && living.distanceToSqr(center) <= radius * radius) {
                 result.add(living);
             }
         }
@@ -250,21 +248,13 @@ public class ModEventHandlers {
         Entity attackerEntity = source.getEntity();
         float rawDamage = event.getAmount();
 
-        if (attackerEntity instanceof LivingEntity attacker) {
-            // --- 18. 剥壳 Shell Strip: record pre-armor damage for the armor-reduction bonus ---
-            if (getMainHandEnchantmentLevel(attacker, ModEnchantments.SHELL_STRIP) > 0) {
-                getEntityData(defender).putFloat(KEY_SHELL_STRIP_RAW, rawDamage);
-            }
-
+        if (!(source instanceof SharedDamage) && attackerEntity instanceof LivingEntity attacker) {
             // --- 1. 终结 Finale: melee weapon with attack-damage >= 7 deals 100000x damage ---
             if (!tryFinale(attacker, defender, source, rawDamage, event)) return;
         }
 
         // --- 33. 不完整的预知眼 Incomplete Foreknowledge Eye: dodge incoming attack ---
-        if (!tryForeknowledgeDodge(defender, event)) {
-            // 倏忽恩赐: fall through only when foreknowledge eye did not trigger
-            recordFleetingGrace(defender, rawDamage);
-        }
+        if (tryForeknowledgeDodge(defender, event)) return;
 
         // --- 44. 哭泣之子: 主手持有时免疫火焰伤害 ---
         applyWeepingChildImmunity(defender, event);
@@ -308,6 +298,7 @@ public class ModEventHandlers {
     @SubscribeEvent(priority = net.neoforged.bus.api.EventPriority.LOW)
     public static void harvest(LivingDamageEvent.Pre event) {
         var target = event.getEntity();
+        if (event.getSource() instanceof SharedDamage) return;
         if (target.level().isClientSide() || !(event.getSource().getEntity() instanceof LivingEntity attacker)) return;
         int level = getMainHandEnchantmentLevel(attacker, ModEnchantments.HARVEST);
         if (DefenseRules.harvest(target.getHealth(), target.getMaxHealth(), event.getNewDamage(), level)) {
@@ -427,7 +418,10 @@ public class ModEventHandlers {
         Entity attackerEntity = source.getEntity();
         float amount = event.getNewDamage();
 
-        if (attackerEntity instanceof LivingEntity attacker) {
+        if (amount <= 0 || isCountdown(source)) return;
+        float shell = 0;
+        if (!(source instanceof SharedDamage) && attackerEntity instanceof LivingEntity attacker) {
+            shell = shellBonus(attacker, defender, event);
             DamageSettlement.refreshAttack(EVENT_COND_CTX, attacker);
             amount = applyAttackerEnchantments(attacker, defender, source, amount);
             // 庄严哀悼: 以最终伤害记录"本次命中伤害"(击杀溅射基准)
@@ -435,15 +429,17 @@ public class ModEventHandlers {
                 recordMourningDamage(mourner, amount);
             }
         }
-        // 保留原顺序：先取装备快照，再处理转移、回复等副作用，最后读取本次命中的标记。
+        if (!(source instanceof SharedDamage) && transferFishball(defender, source, amount + shell)) {
+            event.setNewDamage(0);
+            return;
+        }
         DamageSettlement.refreshIncoming(defender, IncomingDamageRules.equipment(LEVELS, defender));
-        amount = applyDefenderEnchantments(defender, source, amount);
         amount = DamageSettlement.incoming(defender, amount, IncomingDamageRules.onHit(LEVELS, defender, source));
 
         if (LOGGER.isDebugEnabled()) {
             LOGGER.debug("[DamageEvent] Final amount={} (original={})", amount, event.getOriginalDamage());
         }
-        event.setNewDamage(amount);
+        event.setNewDamage(amount + shell);
 
         // --- 36. 舍吾皮肉 → 37. 断汝筋骨: switch enchantment after being hit ---
         tryFleshToBoneBreak(defender);
@@ -487,7 +483,6 @@ public class ModEventHandlers {
         applyAreaStrike(attacker, defender, source, mainHand, amount);
         applySelfDoubt(attacker, defender);
         applyBloodWeepCost(attacker);
-        applyShellStrip(attacker, defender, amount);
         applySuppression(attacker, defender);
         amount = applyExplosiveDawn(attacker, defender, source, mainHand, amount);
         double grace = consumeFleetingGrace(attacker);
@@ -507,11 +502,11 @@ public class ModEventHandlers {
         if (attacker instanceof Player p) {
             CompoundTag pdata = p.getPersistentData();
             tickKeenWill(p, pdata, true); // 叠层并立即把基础攻击+1 同步到 ATTACK_DAMAGE
-            WinterMark.apply(LEVELS, p, defender);
             tickShatter(p, pdata, true);
             tryHeavenChain(defender, source);
         }
-        return DamageSettlement.attack(EVENT_COND_CTX, attacker, defender, amount,
+        boolean snowCombo = WinterMark.apply(source, attacker, defender);
+        return DamageSettlement.attack(EVENT_COND_CTX, attacker, defender, amount, snowCombo,
                 new DamageSettlement.FlatDamage(sanction, grace, fleet));
     }
 
@@ -576,36 +571,19 @@ public class ModEventHandlers {
         attacker.setHealth(Math.max(0, attacker.getHealth() - hpCost));
     }
 
-    private static void applyShellStrip(LivingEntity attacker, LivingEntity defender, float amount) {
-        if (getMainHandEnchantmentLevel(attacker, ModEnchantments.SHELL_STRIP) <= 0) return;
-        CompoundTag defenderData = getEntityData(defender);
-        if (!defenderData.contains(KEY_SHELL_STRIP_RAW)) return;
+    private record ShellHit(long tick, int percent) {}
+    private static final WeakHashMap<LivingEntity, WeakHashMap<LivingEntity, ShellHit>> SHELL_HITS =
+            new WeakHashMap<>();
 
-        float rawDamage = defenderData.getFloat(KEY_SHELL_STRIP_RAW);
-        float reducedByArmor = rawDamage - amount;
-        if (reducedByArmor <= 0) {
-            defenderData.remove(KEY_SHELL_STRIP_RAW);
-            return;
-        }
-
-        // Stacking percentage: 40% -> 75% (+5% per consecutive hit on the same target)
-        String percentKey = "zhonz_shell_strip_percent_" + attacker.getId();
-        float currentPercent = defenderData.contains(percentKey) ? defenderData.getFloat(percentKey) : 0.40f;
-        // 文档 #18(ENCHANTMENTS.md:112, README.md:186): 基准 **40%**, 之后每次命中 +5% 直到 75%。
-        // 因此本次伤害必须用"当前已存百分比"(无记录 = 0.40 基准), **算完再**写回 +5%;
-        // 原实现先 +5% 再算伤害, 使首击变成 45%。
-        float trueDamagePercent = currentPercent;
-        float trueDamage = reducedByArmor * trueDamagePercent;
-        defenderData.putFloat(percentKey, Math.min(0.75f, currentPercent + 0.05f));
-
-        if (trueDamage > 0) {
-            defender.setHealth(Math.max(0, defender.getHealth() - trueDamage));
-            if (LOGGER.isDebugEnabled()) {
-                LOGGER.debug("[ShellStrip] {}% true damage: {} (reducedByArmor={})",
-                        (int) (trueDamagePercent * 100), trueDamage, reducedByArmor);
-            }
-        }
-        defenderData.remove(KEY_SHELL_STRIP_RAW);
+    private static float shellBonus(LivingEntity attacker, LivingEntity defender, LivingDamageEvent.Pre event) {
+        if (getMainHandEnchantmentLevel(attacker, ModEnchantments.SHELL_STRIP) <= 0) return 0;
+        var hits = SHELL_HITS.computeIfAbsent(defender, ignored -> new WeakHashMap<>());
+        var last = hits.get(attacker);
+        long now = defender.level().getGameTime();
+        int percent = last == null || now - last.tick() >= 200 ? 40 : Math.min(75, last.percent() + 5);
+        hits.put(attacker, new ShellHit(now, percent));
+        float reduced = event.getOriginalDamage() - event.getContainer().getBlockedDamage() - event.getNewDamage();
+        return Math.max(0, reduced) * percent / 100;
     }
 
     private static void applySuppression(LivingEntity attacker, LivingEntity defender) {
@@ -761,11 +739,8 @@ public class ModEventHandlers {
         });
     }
 
-    private static float applyDefenderEnchantments(LivingEntity defender, DamageSource source, float amount) {
-        Entity attackerEntity = source.getEntity();
-        applyGemUmbrella(defender, attackerEntity);
-        amount = applyFishballTransfer(defender, source, amount); // 转移出去的部分从本次伤害里扣除
-        return amount;
+    private static boolean isCountdown(DamageSource source) {
+        return source.getEntity() == null && source.is(WeepingFireHelper.TRUE_DAMAGE);
     }
 
     /** 只有实际扣血才启动计时、记录伤害和触发回复。 */
@@ -773,7 +748,8 @@ public class ModEventHandlers {
     public static void afterDamage(LivingDamageEvent.Post event) {
         LivingEntity defender = event.getEntity();
         if (defender.level().isClientSide() || event.getNewDamage() <= 0) return;
-        if (event.getSource().getEntity() instanceof LivingEntity attacker) {
+        if (!(event.getSource() instanceof SharedDamage)
+                && event.getSource().getEntity() instanceof LivingEntity attacker) {
             if (getSlotEnchantmentLevel(attacker, ModEnchantments.FLEET_FOOTSTEPS, EquipmentSlot.FEET) > 0) {
                 getEntityData(attacker).putFloat(KEY_FLEET_LAST_ATTACK, event.getNewDamage());
             }
@@ -781,7 +757,9 @@ public class ModEventHandlers {
         }
         if (!defender.isAlive()) return;
         TimedCombatEffects.recordDamage(defender, event.getNewDamage());
-        applyEmergencyRescue(defender);
+        applyGemUmbrella(defender, event.getSource().getEntity());
+        recordFleetingGrace(defender, Math.max(0, event.getOriginalDamage() - event.getBlockedDamage()));
+        if (defender.getHealth() + event.getNewDamage() > 5) applyEmergencyRescue(defender);
         applyDeepSeasGrace(defender);
     }
 
@@ -789,53 +767,38 @@ public class ModEventHandlers {
         if (getSlotEnchantmentLevel(defender, ModEnchantments.GEM_UMBRELLA, EquipmentSlot.LEGS) <= 0) return;
         if (!(attackerEntity instanceof LivingEntity attacker)) return;
 
-        // Knock attacker 10 blocks away and up
-        Vec3 knockDir = defender.position().vectorTo(attacker.position()).normalize().scale(10.0);
-        attacker.setDeltaMovement(knockDir.x, Math.abs(knockDir.y) + 0.5, knockDir.z);
+        // 平地约十格，仍受碰撞、地形和阻力影响。
+        Vec3 direction = defender.position().vectorTo(attacker.position()).multiply(1, 0, 1).normalize();
+        if (direction.lengthSqr() == 0) direction = Vec3.directionFromRotation(0, defender.getYRot());
+        attacker.setDeltaMovement(direction.scale(1.4).add(0, 0.5, 0));
         attacker.hurtMarked = true;
-
-        // Drop 1-5 random minerals at the attacker's location
-        if (attacker.level() instanceof ServerLevel serverLevel) {
-            int quantity = 1 + RANDOM.nextInt(5);
-            for (int i = 0; i < quantity; i++) {
-                ItemEntity item = new ItemEntity(serverLevel,
-                        attacker.getX(), attacker.getY() + 1, attacker.getZ(), getRandomMineral());
-                item.setDeltaMovement(
-                        (RANDOM.nextFloat() - 0.5f) * 0.3f,
-                        RANDOM.nextFloat() * 0.5f,
-                        (RANDOM.nextFloat() - 0.5f) * 0.3f);
-                serverLevel.addFreshEntity(item);
-            }
+        int quantity = 1 + RANDOM.nextInt(5);
+        for (int i = 0; i < quantity; i++) {
+            ItemStack mineral = getRandomMineral();
+            if (defender instanceof Player player && player.getInventory().add(mineral)) continue;
+            defender.spawnAtLocation(mineral);
         }
     }
 
-    private static float applyFishballTransfer(LivingEntity defender, DamageSource source, float amount) {
-        // Fishball-equipped entities are tanks: they absorb 30% of nearby same-type allies' damage.
-        if (getEnchantmentLevel(defender, ModEnchantments.FISHBALL) > 0) return amount;
-        List<LivingEntity> nearbyWearer = getNearbySameTypeWithFishball(defender, 10.0);
-        if (nearbyWearer.isEmpty()) return amount;
-
-        // 文档 #8(ENCHANTMENTS.md:58, README.md:98): 将同类生物受到的伤害"**转移**"到装备者身上。
-        // 原实现只给装备者 hurt(30%) 而原受击者的 amount 分毫未减 → 总量 130%, 是复制而非转移。
-        // 改为真转移: 转移多少就从本次伤害里扣掉多少。比例文档未授权, 沿用既有 30%。
-        float moved = amount * 0.3f;
-        nearbyWearer.get(0).hurt(source, moved);
-        if (LOGGER.isDebugEnabled()) {
-            LOGGER.debug("[Fishball] Transferred {} damage from {} to fishball wearer {}",
-                    moved, defender.getName().getString(),
-                    nearbyWearer.get(0).getName().getString());
+    /** 分摊保留攻击者归属，但不会重复触发攻击附魔或继续转移。 */
+    private static final class SharedDamage extends DamageSource {
+        SharedDamage(DamageSource original) {
+            super(original.typeHolder(), original.getDirectEntity(), original.getEntity());
         }
-        // 转移后原受击者只剩 70%(不足 0 时钳到 0)
-        return Math.max(0.0f, amount - moved);
+    }
+
+    private static boolean transferFishball(LivingEntity defender, DamageSource source, float amount) {
+        if (amount <= 0 || getEnchantmentLevel(defender, ModEnchantments.FISHBALL) > 0) return false;
+        var wearers = getNearbySameTypeWithFishball(defender, 10);
+        if (wearers.isEmpty()) return false;
+        float share = amount / wearers.size();
+        for (var wearer : wearers) wearer.hurt(new SharedDamage(source), share);
+        return true;
     }
 
     private static void applyEmergencyRescue(LivingEntity defender) {
-        if (!defender.isAlive() || defender.getHealth() > 5.0F
+        if (defender.getHealth() > 5.0F
                 || getSlotEnchantmentLevel(defender, ModEnchantments.EMERGENCY_RESCUE, EquipmentSlot.LEGS) <= 0) return;
-        CompoundTag data = getEntityData(defender);
-        long now = defender.level().getGameTime();
-        if (now < data.getLong(KEY_EMERGENCY_RESCUE_UNTIL)) return;
-        data.putLong(KEY_EMERGENCY_RESCUE_UNTIL, now + 200);
         defender.addEffect(new MobEffectInstance(MobEffects.REGENERATION, 60, 2));
         for (LivingEntity nearby : getNearbySameType(defender, 10.0)) {
             nearby.addEffect(new MobEffectInstance(MobEffects.REGENERATION, 60, 2));
@@ -956,7 +919,7 @@ public class ModEventHandlers {
         }
     }
 
-    // --- 49. 不停狩: 武器, 5秒内连续战斗叠层(受伤-10%/层, 伤害+5%/层, 上限5层) ---
+    // --- 49. 不停狩: 武器, 5秒内连续战斗叠层(受伤-10%/层, 伤害+5%/层, 脱战每5秒减1层) ---
     private static void applyCeaselessHuntStack(LivingEntity attacker) {
         if (getMainHandEnchantmentLevel(attacker, ModEnchantments.CEASELESS_HUNT) > 0) {
             IncomingDamageRules.updateHunt(EntityDataStorage.getData(attacker), attacker.level().getGameTime());
@@ -1200,11 +1163,6 @@ public class ModEventHandlers {
             pd.putInt("zhonz_halo_sleep_ticks", 0);
         }
         if (!hasHalo) return;
-        // 文档 #71(ENCHANTMENTS.md:468):「**有光照**时发光」= 光照 > 0; 原实现 > 8, 使火把照明的
-        // 暗处(光 1-8)不发光, 与"有光照"不符。
-        if (player.level().getMaxLocalRawBrightness(player.blockPosition()) > 0) {
-            player.addEffect(new MobEffectInstance(MobEffects.GLOWING, 40, 0, false, false));
-        }
         if (player.isSleeping()) {
             player.addEffect(new MobEffectInstance(MobEffects.CONFUSION, 60, 0, false, false));
         }
@@ -1410,11 +1368,7 @@ public class ModEventHandlers {
 
         // 触发不死图腾效果（与原版行为一致）
         event.setCanceled(true);
-        player.setHealth(1.0f);
-        player.removeAllEffects();
-        player.addEffect(new MobEffectInstance(MobEffects.REGENERATION, 900, 1));
-        player.addEffect(new MobEffectInstance(MobEffects.ABSORPTION, 100, 1));
-        player.addEffect(new MobEffectInstance(MobEffects.FIRE_RESISTANCE, 800, 0));
+        ManifestHelper.applyTotemEffects(player);
         if (player.level() instanceof ServerLevel serverLevel) {
             serverLevel.playSound(null, player.getX(), player.getY(), player.getZ(),
                     SoundEvents.TOTEM_USE, SoundSource.PLAYERS, 1.0f, 1.0f);
@@ -1490,14 +1444,15 @@ public class ModEventHandlers {
             ItemStack armor = entity.getItemBySlot(slot);
             if (armor.getEnchantmentLevel(ModEnchantments.getHolder(ModEnchantments.DIVINE_PROTECTION)) <= 0) continue;
 
+            if (!armor.isDamageableItem()) continue;
             event.setCanceled(true);
-            entity.setHealth(entity.getMaxHealth());
-            entity.removeAllEffects();
-            entity.addEffect(new MobEffectInstance(MobEffects.REGENERATION, 400, 1));
-            entity.addEffect(new MobEffectInstance(MobEffects.DAMAGE_RESISTANCE, 400, 1));
-            entity.addEffect(new MobEffectInstance(MobEffects.FIRE_RESISTANCE, 400, 0));
-            if (armor.isDamageableItem()) {
-                armor.hurtAndBreak((armor.getMaxDamage() - armor.getDamageValue() + 3) / 4, entity, slot);
+            ManifestHelper.applyTotemEffects(entity);
+            int damage = armor.getDamageValue() + (armor.getMaxDamage() + 3) / 4;
+            if (damage >= armor.getMaxDamage()) {
+                entity.onEquippedItemBroken(armor.getItem(), slot);
+                armor.shrink(1);
+            } else {
+                armor.setDamageValue(damage);
             }
             if (entity.level() instanceof ServerLevel serverLevel) {
                 serverLevel.playSound(null, entity.getX(), entity.getY(), entity.getZ(),
@@ -1586,7 +1541,6 @@ public class ModEventHandlers {
             tickExplosiveDawn(player);
             tickMustOpenPath(player, tickCount);
             tickIncompleteForeknowledge(player, tickCount);
-            applyEmergencyRescue(player);
         }
 
         EquipmentAttributeEffects.tickFleetFootsteps(player);

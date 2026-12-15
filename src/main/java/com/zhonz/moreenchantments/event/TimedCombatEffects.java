@@ -3,6 +3,9 @@ package com.zhonz.moreenchantments.event;
 import com.zhonz.moreenchantments.attribute.ZhonzAttributes;
 import com.zhonz.moreenchantments.common.storage.EntityDataStorage;
 import dev.shadowsoffire.apothic_attributes.api.ALObjects;
+import com.zhonz.moreenchantments.util.WeepingFireHelper;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.LivingEntity;
@@ -95,6 +98,7 @@ public final class TimedCombatEffects {
         CompoundTag data = EntityDataStorage.getDataIfExists(target);
         if (data == null) return;
         long now = target.level().getGameTime();
+        IncomingDamageRules.expireHunt(data, now);
         // 玩家可以在效果期间重登，按截止时间恢复或清除瞬时属性。
         if (data.contains(WOUND)) setWound(target, active(data, WOUND, now));
         if (data.contains(LAMP)) setLamp(target, active(data, LAMP, now));
@@ -104,7 +108,16 @@ public final class TimedCombatEffects {
             // hurt 会同步再次派发伤害事件，必须先结束本次倒计时。
             data.remove(COUNTDOWN);
             data.remove(DAMAGE);
-            if (recorded > 0 && target.isAlive()) target.hurt(target.damageSources().magic(), recorded * 0.1f);
+            if (recorded <= 0 || !target.isAlive()) return;
+            var type = target.level().registryAccess().registryOrThrow(Registries.DAMAGE_TYPE)
+                    .getHolderOrThrow(WeepingFireHelper.TRUE_DAMAGE);
+            int cooldown = target.invulnerableTime;
+            try {
+                target.invulnerableTime = 0;
+                target.hurt(new DamageSource(type), recorded * 0.1f);
+            } finally {
+                target.invulnerableTime = cooldown;
+            }
         }
     }
 }

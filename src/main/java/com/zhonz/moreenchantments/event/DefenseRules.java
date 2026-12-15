@@ -13,8 +13,12 @@ public final class DefenseRules {
         return health < maxHealth * 0.25F;
     }
 
-    public static int huntStacks(long last, long now, int stacks) {
-        return last != 0 && now - last <= 100 ? Math.min(5, stacks + 1) : 1;
+    public static final int HUNT_WINDOW = 100;
+
+    public static int huntStacks(long elapsed, int stacks) {
+        if (elapsed < 0) return 0;
+        if (elapsed < HUNT_WINDOW) return stacks + 1;
+        return (int) Math.max(0, stacks - elapsed / HUNT_WINDOW);
     }
 
     public static final int SEA_DURATION = 400;

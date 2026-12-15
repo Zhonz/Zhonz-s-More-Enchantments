@@ -13,6 +13,8 @@ import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.level.block.ShulkerBoxBlock;
 
 import static com.zhonz.moreenchantments.enchantment.EquipmentEnchantments.getEnchantmentLevel;
 import static com.zhonz.moreenchantments.enchantment.EquipmentEnchantments.getMainHandEnchantmentLevel;
@@ -151,7 +153,24 @@ final class EquipmentAttributeEffects {
         boolean active = player.getHealth() < player.getMaxHealth()
                 && getEnchantmentLevel(player, ModEnchantments.LUXURIOUS_HOPE) > 0;
         setTransient(player, ALObjects.Attributes.ARMOR_PIERCE, LUXURIOUS_PIERCE_MODIFIER, active ? 0.5 : 0, ADD_VALUE);
-        setTransient(player, Attributes.LUCK, LUXURIOUS_LUCK_MODIFIER, active ? 0.2 : 0, ADD_VALUE);
+        var luck = player.getAttribute(Attributes.LUCK);
+        if (luck == null) return;
+        double bonus = 0;
+        if (active) {
+            // 还原其他加值和倍率，避免将上次的幸运加成计入新基数。
+            double base = luck.getBaseValue(), factor = 1, total = 1;
+            for (var modifier : luck.getModifiers()) {
+                if (modifier.id().equals(LUXURIOUS_LUCK_MODIFIER)) continue;
+                switch (modifier.operation()) {
+                    case ADD_VALUE -> base += modifier.amount();
+                    case ADD_MULTIPLIED_BASE -> factor += modifier.amount();
+                    case ADD_MULTIPLIED_TOTAL -> total *= 1 + modifier.amount();
+                }
+            }
+            double scale = factor * total;
+            if (scale > 0) bonus = Math.max(1, base * scale * 0.2) / scale;
+        }
+        setTransient(player, Attributes.LUCK, LUXURIOUS_LUCK_MODIFIER, bonus, ADD_VALUE);
     }
 
     static void tickPhotophobe(Player player) {
@@ -196,13 +215,23 @@ final class EquipmentAttributeEffects {
     }
 
     static void tickGoldWineCup(Player player) {
+        var inventory = player.getInventory();
+        var cup = ModEnchantments.getHolder(ModEnchantments.GOLD_WINE_CUP);
+        boolean active = false;
+        for (int i = 0; i < inventory.getContainerSize(); i++) {
+            var stack = inventory.getItem(i);
+            if (!stack.isEmpty() && stack.getEnchantmentLevel(cup) > 0) {
+                active = true;
+                break;
+            }
+        }
         int emeralds = 0;
-        if (getEnchantmentLevel(player, ModEnchantments.GOLD_WINE_CUP) > 0) {
-            var inventory = player.getInventory();
+        if (active) {
             for (int i = 0; i < inventory.getContainerSize(); i++) {
                 var stack = inventory.getItem(i);
-                if (stack.isEmpty()) continue;
                 if (stack.is(Items.EMERALD)) emeralds += stack.getCount();
+                if (!(stack.getItem() instanceof BlockItem block)
+                        || !(block.getBlock() instanceof ShulkerBoxBlock)) continue;
                 var contents = stack.get(DataComponents.CONTAINER);
                 if (contents == null) continue;
                 for (var inner : contents.nonEmptyItems()) {

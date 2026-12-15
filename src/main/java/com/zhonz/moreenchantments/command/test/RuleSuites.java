@@ -421,7 +421,7 @@ public final class RuleSuites {
                 }));
 
         s.addWorld("ceaseless_hunt_magnitude_report",
-                "不停狩读侧不做层数封顶(封顶只在叠层写入侧): 记录\"状态被写到 100 层\"时的量级, 供判断是否需要读侧加固",
+                "不停狩 100 层仍提供 +500% 伤害",
                 "记录 100 层 → 加伤量级",
                 c -> inProbe(level, (w, attacker, target) -> {
                     LevelStubs hunt = LevelStubs.of(EnchantIds.CEASELESS_HUNT, 1);

@@ -37,6 +37,13 @@ public final class EventDamageConditions {
     /** 事件条件型乘伤总乘积(本事件内判定)。返回 1.0 = 无贡献。 */
     public static double computeConditionalMultiplier(EventDamageContext ctx,
                                                       LivingEntity attacker, LivingEntity defender) {
+        return computeConditionalMultiplier(ctx, attacker, defender,
+                ctx.levels.mainHand(attacker, EnchantIds.SNOW_WOUND) > 0
+                        && ctx.levels.mainHand(attacker, EnchantIds.SNOW_SORROW) > 0);
+    }
+
+    public static double computeConditionalMultiplier(EventDamageContext ctx, LivingEntity attacker,
+                                                       LivingEntity defender, boolean snowCombo) {
         double product = 1.0D;
         // 9. 解放者(Liberator): 距上次攻击越久倍率越高 ×(0.1~20), 乘伤通道(Q1 允许 <1)
         // 需在事件内更新 last-attack 计时(原 applyLiberator 副作用), 否则连续攻击计时不重置
@@ -92,13 +99,8 @@ public final class EventDamageConditions {
             rhythmData.remove(ctx.keyRhythmHit);
             product *= 1.5D;
         }
-        // 73. 雪的伤(Snow Wound): 与雪的殇同附魔时"造成的冰霜伤害增伤 50%" → ×1.5。
-        // 注意: "雪天"的那一半**不在本乘伤通道里**。README.md:648 与 ENCHANTMENTS.md:485 都写
-        // "在雪天造成的冰霜伤害**暴击伤害**增加 50%"(ENCHANTMENTS.md:488 的实现注记写"最终伤害 ×1.5"
-        // 是错的), 故它改走 Apothic CRIT_DAMAGE 属性通道, 由平台层 tickCritWeapons 常驻维护。
-        if (ctx.levels.mainHand(attacker, EnchantIds.SNOW_WOUND) > 0) {
-            if (ctx.levels.mainHand(attacker, EnchantIds.SNOW_SORROW) > 0) product *= 1.5D;
-        }
+        // 雪天暴伤单独由 CriticalSetEffects 维护。
+        if (snowCombo) product *= 1.5D;
         return product;
     }
 

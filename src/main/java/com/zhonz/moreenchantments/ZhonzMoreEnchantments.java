@@ -52,6 +52,7 @@ public class ZhonzMoreEnchantments {
         if (net.neoforged.fml.loading.FMLEnvironment.dist.isClient()) {
             modEventBus.addListener(ClientRenderers::registerRenderers);
             net.neoforged.neoforge.common.NeoForge.EVENT_BUS.addListener(ClientRenderers::selfCheck);
+            net.neoforged.neoforge.common.NeoForge.EVENT_BUS.addListener(HaloLight::tick);
         }
 
         // Enchantments are data-driven in 1.21.1 (defined via JSON), so no

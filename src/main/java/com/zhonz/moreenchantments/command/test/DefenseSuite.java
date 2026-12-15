@@ -12,11 +12,12 @@ public final class DefenseSuite {
             c.that(!DefenseRules.cornered(5, 20), "恰好四分之一");
             c.that(DefenseRules.cornered(4.99F, 20), "略低于四分之一");
         });
-        s.add("hunt_window", "不停狩连续战斗窗口", "含第 100 刻，最多五层", c -> {
-            c.eq("首次", DefenseRules.huntStacks(0, 5, 0), 1);
-            c.eq("末刻", DefenseRules.huntStacks(25, 125, 2), 3);
-            c.eq("超时", DefenseRules.huntStacks(25, 126, 4), 1);
-            c.eq("上限", DefenseRules.huntStacks(25, 26, 5), 5);
+        s.add("hunt_window", "不停狩连续战斗窗口", "首击计时，脱战每五秒减一层", c -> {
+            c.eq("再次攻击", DefenseRules.huntStacks(99, 0), 1);
+            c.eq("满五秒", DefenseRules.huntStacks(100, 3), 2);
+            c.eq("跨过多个窗口", DefenseRules.huntStacks(299, 4), 2);
+            c.eq("下限", DefenseRules.huntStacks(500, 4), 0);
+            c.eq("无上限", DefenseRules.huntStacks(1, 100), 101);
         });
         s.add("sea_refresh", "我的海疆刷新只延长失效时间", "从首次命中计时，刷新后能达到 60%", c -> {
             c.that(!DefenseRules.seaExpired(10, 710, 610), "刷新后超过 400 刻仍生效");

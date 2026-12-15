@@ -85,9 +85,28 @@ final class IncomingDamageRules {
         if (data.contains(PALE_UNTIL) && now >= data.getLong(PALE_UNTIL)) data.remove(PALE_UNTIL);
     }
 
+    // 保存上次交战时的层数。按绝对时间重算，避免 tick 和命中在同一刻重复扣层。
+    private static final String HUNT_PEAK = "zhonz_ceaseless_at_hit";
+
+    static void expireHunt(CompoundTag data, long now) {
+        if (!data.contains(HUNT_LAST)) return;
+        long elapsed = now - data.getLong(HUNT_LAST);
+        if (elapsed >= 0 && elapsed < DefenseRules.HUNT_WINDOW) return;
+        int remaining = DefenseRules.huntStacks(elapsed, data.getInt(HUNT_PEAK));
+        if (remaining == 0) {
+            data.remove(HUNT_LAST);
+            data.remove(HUNT_PEAK);
+            data.remove(HUNT_STACKS);
+        } else if (remaining != data.getInt(HUNT_STACKS)) {
+            data.putInt(HUNT_STACKS, remaining);
+        }
+    }
+
     static int updateHunt(CompoundTag data, long now) {
-        int stacks = DefenseRules.huntStacks(data.getLong(HUNT_LAST), now, data.getInt(HUNT_STACKS));
+        int stacks = data.contains(HUNT_LAST)
+                ? DefenseRules.huntStacks(now - data.getLong(HUNT_LAST), data.getInt(HUNT_PEAK)) : 0;
         data.putLong(HUNT_LAST, now);
+        data.putInt(HUNT_PEAK, stacks);
         data.putInt(HUNT_STACKS, stacks);
         return stacks;
     }
@@ -114,7 +133,7 @@ final class IncomingDamageRules {
                     product *= 2.7D;
                 }
             }
-            product *= WinterMark.factor(levels, data, now, source);
+            product *= WinterMark.factor(data, now, source);
             float pct = data.getFloat(DUSK_PCT);
             if (pct > 0 && (source.is(DamageTypeTags.IS_FIRE) || source.is(WeepingFireHelper.WEEPING_FIRE))) {
                 product *= 1.0F + pct;
@@ -123,7 +142,7 @@ final class IncomingDamageRules {
         }
         if (levels.mainHand(defender, EnchantIds.CEASELESS_HUNT) > 0) {
             int stacks = updateHunt(data != null ? data : EntityDataStorage.getData(defender), now);
-            product *= 1.0F - 0.10F * stacks;
+            product *= Math.max(0, 1.0D - 0.10D * stacks);
         }
         return product;
     }

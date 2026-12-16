@@ -6,7 +6,7 @@ import net.minecraft.world.entity.LivingEntity;
 import net.neoforged.neoforge.common.damagesource.DamageContainer.Reduction;
 import net.neoforged.neoforge.event.entity.living.LivingDamageEvent;
 
-import static com.zhonz.moreenchantments.enchantment.EquipmentEnchantments.getMainHandEnchantmentLevel;
+import com.zhonz.moreenchantments.util.WeepingFireHelper;
 
 public final class ShellStripEffect {
     private ShellStripEffect() {}
@@ -16,7 +16,7 @@ public final class ShellStripEffect {
             new WeakHashMap<>();
 
     public static float shellBonus(LivingEntity attacker, LivingEntity defender, LivingDamageEvent.Pre event) {
-        if (getMainHandEnchantmentLevel(attacker, ModEnchantments.SHELL_STRIP) <= 0) return 0;
+        if (ModEnchantments.getLevel(WeepingFireHelper.attackWeapon(event.getSource(), attacker), ModEnchantments.SHELL_STRIP) <= 0) return 0;
         var hits = SHELL_HITS.computeIfAbsent(defender, ignored -> new WeakHashMap<>());
         var last = hits.get(attacker);
         long now = defender.level().getGameTime();

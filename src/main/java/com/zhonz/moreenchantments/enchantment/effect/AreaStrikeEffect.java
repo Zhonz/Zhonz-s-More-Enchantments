@@ -13,7 +13,7 @@ import static com.zhonz.moreenchantments.event.TransientAttributes.rl;
 public final class AreaStrikeEffect {
     private AreaStrikeEffect() {}
 
-    public static boolean areaStrikeSplashing = false;
+    private static boolean areaStrikeSplashing;
     private static final net.minecraft.tags.TagKey<Item> RANGED = net.minecraft.tags.TagKey.create(
             net.minecraft.core.registries.Registries.ITEM, rl("enchantable/ranged_weapon"));
 

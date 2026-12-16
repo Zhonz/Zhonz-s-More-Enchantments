@@ -3,7 +3,6 @@ package com.zhonz.moreenchantments.enchantment.effect;
 import com.zhonz.moreenchantments.enchantment.ModEnchantments;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.tags.TagKey;
-import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.Attributes;
@@ -35,31 +34,18 @@ public final class FinaleEffect {
         return base * factor * total >= 7;
     }
 
-    public static boolean tryFinale(LivingEntity attacker, LivingEntity defender, DamageSource source,
-                                     float rawDamage, LivingIncomingDamageEvent event) {
-        int finaleLevel = getMainHandEnchantmentLevel(attacker, ModEnchantments.FINALE);
-        if (finaleLevel <= 0) return true;
+    public static void apply(LivingEntity attacker, LivingIncomingDamageEvent event) {
+        if (event.getSource().getDirectEntity() != attacker
+                || getMainHandEnchantmentLevel(attacker, ModEnchantments.FINALE) <= 0) return;
+        ItemStack weapon = attacker.getMainHandItem();
+        if (!eligible(weapon)) return;
 
-        ItemStack mainHand = attacker.getMainHandItem();
-        if (source.getDirectEntity() != attacker || !FinaleEffect.eligible(mainHand)) return true;
-
-        if (EffectSupport.LOGGER.isDebugEnabled()) {
-            EffectSupport.LOGGER.debug("[Finale] Triggered! 100000x damage");
+        // 只修改本次入射伤害，让图腾与最低生命值保护继续参与结算。
+        float damage = event.getAmount() * 100000.0f;
+        event.setAmount(damage);
+        if (weapon.isDamageableItem()) {
+            int cost = Math.min((int) damage, weapon.getMaxDamage() - weapon.getDamageValue());
+            if (cost > 0) weapon.hurtAndBreak(cost, attacker, EquipmentSlot.MAINHAND);
         }
-        float newDamage = rawDamage * 100000.0f;
-        event.setCanceled(true);
-
-        if (mainHand.isDamageableItem()) {
-            int durabilityCost = Math.min((int) newDamage, mainHand.getMaxDamage() - mainHand.getDamageValue());
-            if (durabilityCost > 0) {
-                mainHand.hurtAndBreak(durabilityCost, attacker, EquipmentSlot.MAINHAND);
-            }
-        }
-        float newHealth = Math.max(0, defender.getHealth() - newDamage);
-        defender.setHealth(newHealth);
-        if (newHealth <= 0) {
-            defender.die(source);
-        }
-        return false;
     }
 }

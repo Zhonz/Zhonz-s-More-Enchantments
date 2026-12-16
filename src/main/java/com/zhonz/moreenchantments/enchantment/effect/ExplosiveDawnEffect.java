@@ -17,7 +17,7 @@ import static com.zhonz.moreenchantments.enchantment.EquipmentEnchantments.getMa
 public final class ExplosiveDawnEffect {
     private ExplosiveDawnEffect() {}
 
-    public static boolean explosiveDawnSplashing = false;
+    private static boolean explosiveDawnSplashing;
     private static final String KEY_EXPLOSIVE_DAWN_RELOADING = "zhonz_explosive_dawn_reloading";
 
     public static float applyExplosiveDawn(LivingEntity attacker, LivingEntity defender, DamageSource source,

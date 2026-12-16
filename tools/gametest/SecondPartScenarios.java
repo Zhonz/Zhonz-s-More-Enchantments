@@ -107,7 +107,10 @@ final class SecondPartScenarios {
         var wielder = helper.spawn(EntityType.COW, 1, 2, 3);
         wielder.setItemSlot(EquipmentSlot.MAINHAND, enchanted(Items.IRON_SWORD, ModEnchantments.ERASE_ME_ERASE_YOU));
         first.hurt(level.damageSources().mobAttack(wielder), 2);
-        helper.assertTrue(!remote.isAlive() && wielder.isAlive(), "erase cross dimension");
+        helper.assertTrue(!first.isAlive(), "erase melee trigger");
+        helper.assertTrue(wielder.isAlive(), "erase other species spared");
+        helper.assertTrue(!remote.isAlive(), "erase cross dimension, added=" + remote.isAddedToLevel()
+                + " tracked=" + (nether.getEntity(remote.getUUID()) != null));
         remote.discard();
         wielder.discard();
         helper.assertTrue(!first.isAlive() && !distant.isAlive(), "erase distance");

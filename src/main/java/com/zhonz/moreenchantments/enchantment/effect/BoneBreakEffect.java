@@ -1,6 +1,8 @@
 package com.zhonz.moreenchantments.enchantment.effect;
 
 import com.zhonz.moreenchantments.enchantment.ModEnchantments;
+import com.zhonz.moreenchantments.common.damage.EnchantmentLevelLookup;
+import com.zhonz.moreenchantments.common.enchant.EnchantIds;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
@@ -44,4 +46,7 @@ public final class BoneBreakEffect {
         stack.set(DataComponents.ENCHANTMENTS, enchantments.toImmutable());
     }
 
+    public static double multiplier(EnchantmentLevelLookup levels, LivingEntity entity) {
+        return levels.mainHand(entity, EnchantIds.BONE_BREAK) > 0 ? 6 : 1;
+    }
 }

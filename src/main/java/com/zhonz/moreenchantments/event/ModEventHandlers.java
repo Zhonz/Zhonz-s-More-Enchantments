@@ -138,6 +138,7 @@ public final class ModEventHandlers {
         NeoForge.EVENT_BUS.addListener(MercyAverages::finish);
         NeoForge.EVENT_BUS.addListener(RepeatDamage::finish);
         NeoForge.EVENT_BUS.addListener(EraseMeEraseYouEffect::join);
+        NeoForge.EVENT_BUS.addListener(EraseMeEraseYouEffect::leave);
         NeoForge.EVENT_BUS.addListener(EraseMeEraseYouEffect::loadPlayer);
         NeoForge.EVENT_BUS.addListener(EraseMeEraseYouEffect::finish);
         NeoForge.EVENT_BUS.register(ModTestCommands.class);
@@ -164,7 +165,6 @@ public final class ModEventHandlers {
 
         DamageSource source = event.getSource();
         Entity attackerEntity = source.getEntity();
-        float rawDamage = event.getAmount();
 
         if (!(source instanceof FishballEffect.SharedDamage) && attackerEntity instanceof LivingEntity attacker) {
             if (EraseMeEraseYouEffect.active(attacker, source)) {
@@ -173,7 +173,7 @@ public final class ModEventHandlers {
                 return;
             }
             // --- 1. 终结 Finale: melee weapon with attack-damage >= 7 deals 100000x damage ---
-            if (!FinaleEffect.tryFinale(attacker, defender, source, rawDamage, event)) return;
+            FinaleEffect.apply(attacker, event);
         }
 
         // --- 33. 不完整的预知眼 Incomplete Foreknowledge Eye: dodge incoming attack ---
@@ -216,7 +216,16 @@ public final class ModEventHandlers {
         }
         if (FinalCountdownEffect.isCountdown(source)) return;
         float extra = SanctionEffect.takeSanction(event);
-        if (amount <= 0 && extra <= 0) return;
+        if (amount <= 0) {
+            if (!(source instanceof FishballEffect.SharedDamage) && attackerEntity instanceof LivingEntity attacker) {
+                extra += ShellStripEffect.shellBonus(attacker, defender, event);
+            }
+            if (extra > 0) {
+                event.getContainer().addModifier(Reduction.ABSORPTION, (container, reduction) -> 0);
+                event.setNewDamage(extra);
+            }
+            return;
+        }
         long now = defender.level().getGameTime();
         BoneBreakEffect.expire(defender.getMainHandItem(), now);
         if (!(source instanceof FishballEffect.SharedDamage) && attackerEntity instanceof LivingEntity attacker) {

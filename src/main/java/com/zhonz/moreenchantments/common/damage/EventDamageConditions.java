@@ -2,6 +2,7 @@ package com.zhonz.moreenchantments.common.damage;
 
 import com.zhonz.moreenchantments.common.enchant.EnchantIds;
 import com.zhonz.moreenchantments.enchantment.effect.ArmyBreakerEffect;
+import com.zhonz.moreenchantments.enchantment.effect.BoneBreakEffect;
 import com.zhonz.moreenchantments.enchantment.effect.BloodPathEffect;
 import com.zhonz.moreenchantments.enchantment.effect.BloodWeepEffect;
 import com.zhonz.moreenchantments.enchantment.effect.CeaselessHuntEffect;
@@ -78,12 +79,7 @@ public final class EventDamageConditions {
      * computeConditionalMultiplier)。返回 1.0 = 无贡献。
      */
     public static double tickMultiplierProduct(EventDamageContext ctx, LivingEntity attacker) {
-        double product = 1.0D;
-        // 30. 骨碎(Bone Break): 主手持该武器攻击 ×6(无条件自身状态乘伤)
-        if (ctx.levels.mainHand(attacker, EnchantIds.BONE_BREAK) > 0) {
-            product *= 6.0D;
-        }
-        return product;
+        return BoneBreakEffect.multiplier(ctx.levels, attacker);
     }
 
     // ===== 纯 MC 辅助 =====

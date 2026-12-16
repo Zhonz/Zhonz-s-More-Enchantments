@@ -3,6 +3,12 @@ package com.zhonz.moreenchantments.enchantment.effect;
 import com.zhonz.moreenchantments.enchantment.ModEnchantments;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.Collections;
+import java.util.IdentityHashMap;
+import java.util.Map;
+import java.util.WeakHashMap;
+import net.minecraft.world.entity.EntityType;
+import net.neoforged.neoforge.event.entity.EntityLeaveLevelEvent;
 import java.util.Set;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -30,6 +36,8 @@ public final class EraseMeEraseYouEffect extends SavedData {
                 return data;
             }, null);
     private final CompoundTag generations = new CompoundTag();
+    // 所有维度共用一份索引。区块还未开始追踪时，getAllEntities() 看不到已加入的生物。
+    private final Map<EntityType<?>, Set<LivingEntity>> loaded = new IdentityHashMap<>();
     private final Set<LivingEntity> pending = new HashSet<>();
 
     public static EraseMeEraseYouEffect get(MinecraftServer server) {
@@ -53,13 +61,10 @@ public final class EraseMeEraseYouEffect extends SavedData {
         long generation = data.generations.getLong(key) + 1;
         data.generations.putLong(key, generation);
         data.setDirty();
-        var victims = new ArrayList<LivingEntity>();
-        for (var level : server.getAllLevels()) {
-            for (var entity : level.getAllEntities()) {
-                if (entity instanceof LivingEntity living && living.getType() == target.getType()) victims.add(living);
-            }
-        }
+        var victims = new HashSet<>(data.loaded.getOrDefault(target.getType(), Set.of()));
+        victims.add(target);
         for (var victim : victims) {
+            if (victim != target && !victim.isAddedToLevel()) continue;
             data.pending.remove(victim);
             victim.getPersistentData().putLong(MARK, generation);
             if (victim.isAlive()) victim.kill();
@@ -75,6 +80,7 @@ public final class EraseMeEraseYouEffect extends SavedData {
     public static void join(EntityJoinLevelEvent event) {
         if (!(event.getLevel() instanceof ServerLevel level) || !(event.getEntity() instanceof LivingEntity living)) return;
         var data = get(level.getServer());
+        data.loaded.computeIfAbsent(living.getType(), ignored -> Collections.newSetFromMap(new WeakHashMap<>())).add(living);
         long generation = data.generations.getLong(type(living));
         if (generation == 0) return;
         var tag = living.getPersistentData();
@@ -85,6 +91,14 @@ public final class EraseMeEraseYouEffect extends SavedData {
         } else {
             tag.putLong(MARK, generation);
         }
+    }
+
+    public static void leave(EntityLeaveLevelEvent event) {
+        if (!(event.getLevel() instanceof ServerLevel level) || !(event.getEntity() instanceof LivingEntity living)) return;
+        var data = get(level.getServer());
+        var entities = data.loaded.get(living.getType());
+        if (entities != null) entities.remove(living);
+        data.pending.remove(living);
     }
 
     public static void finish(ServerTickEvent.Post event) {

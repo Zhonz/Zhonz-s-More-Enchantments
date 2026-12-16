@@ -1,10 +1,11 @@
 package com.zhonz.moreenchantments.enchantment.effect;
 
-import com.zhonz.moreenchantments.event.DefenseRules;
 import com.zhonz.moreenchantments.enchantment.ModEnchantments;
+import com.zhonz.moreenchantments.event.DefenseRules;
 import com.zhonz.moreenchantments.event.RepeatDamage;
 import net.minecraft.world.entity.LivingEntity;
 import net.neoforged.neoforge.event.entity.living.LivingDamageEvent;
+
 import static com.zhonz.moreenchantments.enchantment.EquipmentEnchantments.getMainHandEnchantmentLevel;
 
 public final class HarvestEffect {

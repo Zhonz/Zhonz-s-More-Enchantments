@@ -1,18 +1,22 @@
 package com.zhonz.moreenchantments.enchantment.effect;
 
 import com.zhonz.moreenchantments.enchantment.ModEnchantments;
-import com.zhonz.moreenchantments.event.IncomingDamageRules;
 import java.util.List;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.monster.Monster;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Items;
+
 import static com.zhonz.moreenchantments.common.storage.EntityDataStorage.getEntityData;
 import static com.zhonz.moreenchantments.enchantment.EquipmentEnchantments.getMainHandEnchantmentLevel;
 
 public final class ProphetsCallEffect {
+    private static final String PROPHET_ACTIVE = "zhonz_prophets_call_active";
+    private static final String PROPHET_UNTIL = "zhonz_prophets_call_until";
+
     private ProphetsCallEffect() {}
 
     public static void tickProphetsCall(Player player, int tickCount) {
@@ -27,7 +31,7 @@ public final class ProphetsCallEffect {
 
         for (Monster hostile : hostiles) {
             hostile.addEffect(new MobEffectInstance(MobEffects.GLOWING, 80, 0));
-            IncomingDamageRules.markProphet(getEntityData(hostile), player.level().getGameTime());
+            markProphet(getEntityData(hostile), player.level().getGameTime());
         }
         if (tickCount % 40 == 0) {
             player.displayClientMessage(
@@ -35,5 +39,18 @@ public final class ProphetsCallEffect {
                             hostiles.size()),
                     true);
         }
+    }
+
+    public static void markProphet(CompoundTag data, long now) {
+        data.putBoolean(PROPHET_ACTIVE, true);
+        data.putLong(PROPHET_UNTIL, now + 80);
+    }
+
+    public static double incoming(CompoundTag data, long now) {
+        if (!data.getBoolean(PROPHET_ACTIVE)) return 1;
+        if (now < data.getLong(PROPHET_UNTIL)) return 2.7;
+        data.remove(PROPHET_ACTIVE);
+        data.remove(PROPHET_UNTIL);
+        return 1;
     }
 }

@@ -5,6 +5,7 @@ import java.util.WeakHashMap;
 import net.minecraft.world.entity.LivingEntity;
 import net.neoforged.neoforge.common.damagesource.DamageContainer.Reduction;
 import net.neoforged.neoforge.event.entity.living.LivingDamageEvent;
+
 import static com.zhonz.moreenchantments.enchantment.EquipmentEnchantments.getMainHandEnchantmentLevel;
 
 public final class ShellStripEffect {

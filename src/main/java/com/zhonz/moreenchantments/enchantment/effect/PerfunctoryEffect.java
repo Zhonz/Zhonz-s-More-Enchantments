@@ -7,6 +7,7 @@ import net.minecraft.tags.EnchantmentTags;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.enchantment.ItemEnchantments;
+
 import static com.zhonz.moreenchantments.event.TransientAttributes.rl;
 import static com.zhonz.moreenchantments.event.TransientAttributes.setTransient;
 import static net.minecraft.world.entity.ai.attributes.AttributeModifier.Operation.ADD_MULTIPLIED_BASE;

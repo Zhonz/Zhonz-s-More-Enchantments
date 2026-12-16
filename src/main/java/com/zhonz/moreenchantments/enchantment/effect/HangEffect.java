@@ -1,11 +1,11 @@
 package com.zhonz.moreenchantments.enchantment.effect;
 
 import com.zhonz.moreenchantments.util.WeepingFireHelper;
+import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
-import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
 
 public final class HangEffect {
     private HangEffect() {}
@@ -46,5 +46,10 @@ public final class HangEffect {
                 if (hostile.isAlive() && player.distanceToSqr(hostile) <= 35 * 35) hostile.kill();
             }
         }
+    }
+
+    public static boolean protects(LivingEntity defender, DamageSource source) {
+        return !source.is(net.minecraft.world.damagesource.DamageTypes.GENERIC_KILL)
+                && WeepingFireHelper.hasHangInInventory(defender);
     }
 }

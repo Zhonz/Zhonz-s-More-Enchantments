@@ -3,6 +3,7 @@ package com.zhonz.moreenchantments.enchantment.effect;
 import com.zhonz.moreenchantments.enchantment.ModEnchantments;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.entity.LivingEntity;
+
 import static com.zhonz.moreenchantments.common.storage.EntityDataStorage.getEntityData;
 import static com.zhonz.moreenchantments.enchantment.EquipmentEnchantments.getEnchantmentLevel;
 

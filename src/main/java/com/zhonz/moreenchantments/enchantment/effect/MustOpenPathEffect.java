@@ -5,9 +5,12 @@ import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.player.Player;
+
 import static com.zhonz.moreenchantments.enchantment.EquipmentEnchantments.getMainHandEnchantmentLevel;
 
 public final class MustOpenPathEffect {
+    public static final String KEY_MUST_OPEN_PATH_CD = "zhonz_must_open_path_cd";
+
     private MustOpenPathEffect() {}
 
     public static void tickMustOpenPath(Player player, int tickCount) {

@@ -4,7 +4,6 @@ import com.zhonz.moreenchantments.command.ModTestCommands;
 import com.zhonz.moreenchantments.common.damage.EnchantmentLevelLookup;
 import com.zhonz.moreenchantments.common.damage.EventDamageContext;
 import com.zhonz.moreenchantments.enchantment.EquipmentEnchantments;
-import com.zhonz.moreenchantments.enchantment.ModEnchantments;
 import com.zhonz.moreenchantments.enchantment.effect.AcceleratedFutureEffect;
 import com.zhonz.moreenchantments.enchantment.effect.ApexEffect;
 import com.zhonz.moreenchantments.enchantment.effect.AreaStrikeEffect;
@@ -81,6 +80,7 @@ import com.zhonz.moreenchantments.enchantment.effect.SuppressionEffect;
 import com.zhonz.moreenchantments.enchantment.effect.SupremeArtEffect;
 import com.zhonz.moreenchantments.enchantment.effect.ThePureEffect;
 import com.zhonz.moreenchantments.enchantment.effect.ThirtyMillionTurnsEffect;
+import com.zhonz.moreenchantments.enchantment.effect.TitanEffect;
 import com.zhonz.moreenchantments.enchantment.effect.UnyieldingFateEffect;
 import com.zhonz.moreenchantments.enchantment.effect.ViolentPulseEffect;
 import com.zhonz.moreenchantments.enchantment.effect.WeepingChildEffect;
@@ -89,10 +89,8 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.neoforge.common.NeoForge;
@@ -106,17 +104,11 @@ import net.neoforged.neoforge.event.entity.living.LivingShieldBlockEvent;
 import net.neoforged.neoforge.event.entity.player.AnvilRepairEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
 import net.neoforged.neoforge.event.tick.PlayerTickEvent.Post;
-import static com.zhonz.moreenchantments.common.storage.EntityDataStorage.getEntityData;
-import static com.zhonz.moreenchantments.enchantment.EquipmentEnchantments.getMainHandEnchantmentLevel;
-import static com.zhonz.moreenchantments.enchantment.EquipmentEnchantments.getSlotEnchantmentLevel;
-import static com.zhonz.moreenchantments.event.TransientAttributes.rl;
 
 /** 只负责 NeoForge 事件分发、伤害结算阶段和每刻的执行顺序。 */
 public final class ModEventHandlers {
     private ModEventHandlers() {}
 
-    private static final net.minecraft.tags.TagKey<Item> MELEE = net.minecraft.tags.TagKey.create(
-            net.minecraft.core.registries.Registries.ITEM, rl("enchantable/melee_weapon"));
     public static final EnchantmentLevelLookup LEVELS = EquipmentEnchantments.INSTANCE;
 
     /** 事件条件判定上下文(stage2: 等级查询/血路击杀委托平台层实现, 键与事件层共享)。 */
@@ -124,8 +116,8 @@ public final class ModEventHandlers {
             new EventDamageContext(
                     LEVELS,
                     (attacker, defender) -> BloodPathEffect.getBloodPathKillCount(attacker.getMainHandItem(), BloodPathEffect.getMobTypeId(defender)),
-                    EffectSupport.KEY_LIBERATOR_LAST_ATTACK, EffectSupport.KEY_FOOLS_MASK_LUCKY,
-                    EffectSupport.KEY_RHYTHM_HIT_ATTACK, IncomingDamageRules.HUNT_STACKS, EffectSupport.KEY_TITAN_ELITE);
+                    LiberatorEffect.KEY_LIBERATOR_LAST_ATTACK, FoolsMaskEffect.KEY_FOOLS_MASK_LUCKY,
+                    RhythmEffect.KEY_RHYTHM_HIT_ATTACK, CeaselessHuntEffect.HUNT_STACKS, TitanEffect.KEY_TITAN_ELITE);
 
     public static void register() {
         // 平台属性通道访问注入(1.21.1 NeoForge 实现; common 引擎经接口写属性, 便于 1.20.1 复用)
@@ -164,8 +156,7 @@ public final class ModEventHandlers {
         if (defender.level().isClientSide()) return;
 
         if (event.isCanceled()) return;
-        if (WeepingFireHelper.hasHangInInventory(defender)
-                && !event.getSource().is(net.minecraft.world.damagesource.DamageTypes.GENERIC_KILL)) {
+        if (HangEffect.protects(defender, event.getSource())) {
             event.setCanceled(true);
             return;
         }
@@ -176,8 +167,7 @@ public final class ModEventHandlers {
         float rawDamage = event.getAmount();
 
         if (!(source instanceof FishballEffect.SharedDamage) && attackerEntity instanceof LivingEntity attacker) {
-            if (source.getDirectEntity() == attacker && attacker.getMainHandItem().is(MELEE)
-                    && getMainHandEnchantmentLevel(attacker, ModEnchantments.ERASE_ME_ERASE_YOU) > 0) {
+            if (EraseMeEraseYouEffect.active(attacker, source)) {
                 event.setCanceled(true);
                 EraseMeEraseYouEffect.erase(defender);
                 return;
@@ -225,7 +215,7 @@ public final class ModEventHandlers {
             return;
         }
         if (FinalCountdownEffect.isCountdown(source)) return;
-        float extra = RepeatDamage.takeSanction(event);
+        float extra = SanctionEffect.takeSanction(event);
         if (amount <= 0 && extra <= 0) return;
         long now = defender.level().getGameTime();
         BoneBreakEffect.expire(defender.getMainHandItem(), now);
@@ -263,11 +253,7 @@ public final class ModEventHandlers {
                                                    DamageSource source, float amount) {
         ItemStack mainHand = attacker.getMainHandItem();
 
-        // 预知眼:主动攻击也计入战斗时间(恢复判定用)
-        if (attacker instanceof Player p && getSlotEnchantmentLevel(p, ModEnchantments.INCOMPLETE_FOREKNOWLEDGE_EYE, EquipmentSlot.HEAD) > 0) {
-            getEntityData(p).putLong(EffectSupport.KEY_FOREKNOWLEDGE_LAST_COMBAT, p.level().getGameTime());
-        }
-
+        IncompleteForeknowledgeEyeEffect.attack(attacker);
         // 每次命中独立计算固定加伤。下方范围攻击会同步触发新的伤害事件。
         // 在溅射触发嵌套命中前保留给直接目标。
         double grace = FleetingGraceEffect.consumeFleetingGrace(attacker);
@@ -278,8 +264,7 @@ public final class ModEventHandlers {
         amount = ExplosiveDawnEffect.applyExplosiveDawn(attacker, defender, source, mainHand, amount);
         FlippingCoinEffect.applyFlippingCoin(attacker, defender);
         GrievousWoundEffect.applyGrievousWound(attacker, defender);
-        double fleet = getSlotEnchantmentLevel(attacker, ModEnchantments.FLEET_FOOTSTEPS, EquipmentSlot.FEET) > 0
-                ? getEntityData(attacker).getFloat(EffectSupport.KEY_FLEET_LAST_ATTACK) * 0.10D : 0;
+        double fleet = FleetFootstepsEffect.bonus(attacker);
         RhythmEffect.applyRhythm(attacker);
         WeepingChildEffect.applyWeepingChildIgnite(attacker, defender);
         BurningDuskEffect.applyBurningDusk(attacker, defender);
@@ -308,17 +293,18 @@ public final class ModEventHandlers {
     public static void afterDamage(LivingDamageEvent.Post event) {
         LivingEntity defender = event.getEntity();
         if (defender.level().isClientSide() || event.getNewDamage() <= 0) return;
-        if (!(event.getSource() instanceof FishballEffect.SharedDamage)) RepeatDamage.record(event, EffectSupport.KEY_TITAN_ELITE);
+        if (!(event.getSource() instanceof FishballEffect.SharedDamage)) {
+            boolean mourning = SolemnMourningEffect.record(event);
+            TitanEffect.record(event, mourning);
+        }
         if (!(event.getSource() instanceof FishballEffect.SharedDamage) && !(event.getSource() instanceof RepeatDamage)
                 && event.getSource().getEntity() instanceof LivingEntity attacker) {
-            if (getSlotEnchantmentLevel(attacker, ModEnchantments.FLEET_FOOTSTEPS, EquipmentSlot.FEET) > 0) {
-                getEntityData(attacker).putFloat(EffectSupport.KEY_FLEET_LAST_ATTACK, event.getNewDamage());
-            }
+            FleetFootstepsEffect.record(attacker, event.getNewDamage());
             SuppressionEffect.applySuppression(attacker, defender, event.getSource());
             if (defender.isAlive()) FinalCountdownEffect.applyFinalCountdown(attacker, defender);
         }
         if (!defender.isAlive()) return;
-        TimedCombatEffects.recordDamage(defender, event.getNewDamage());
+        FinalCountdownEffect.recordDamage(defender, event.getNewDamage());
         GemUmbrellaEffect.applyGemUmbrella(defender, event.getSource().getEntity());
         FleetingGraceEffect.recordFleetingGrace(defender, Math.max(0, event.getOriginalDamage() - event.getBlockedDamage()));
         if (defender.getHealth() + event.getNewDamage() > 5) EmergencyRescueEffect.applyEmergencyRescue(defender);
@@ -352,7 +338,7 @@ public final class ModEventHandlers {
 
     @SubscribeEvent(priority = net.neoforged.bus.api.EventPriority.LOWEST)
     public static void onMourningDeath(LivingDeathEvent event) {
-        if (!event.isCanceled() && !event.getEntity().level().isClientSide()) RepeatDamage.burst(event);
+        if (!event.isCanceled() && !event.getEntity().level().isClientSide()) SolemnMourningEffect.burst(event);
     }
 
     @SubscribeEvent
@@ -463,7 +449,7 @@ public final class ModEventHandlers {
         RapidAscentEffect.tickBonus(player);
         DamageSettlement.refreshAttack(EVENT_COND_CTX, player);
         if (live) {
-            MustOpenPathEffect.tickCooldown(data, EffectSupport.KEY_MUST_OPEN_PATH_CD);
+            MustOpenPathEffect.tickCooldown(data, MustOpenPathEffect.KEY_MUST_OPEN_PATH_CD);
             IncomingDamageRules.expireTimedMarks(data, player.level().getGameTime());
             FlippingCoinEffect.cleanup(player, data);
         }

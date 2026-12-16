@@ -1,8 +1,6 @@
 package com.zhonz.moreenchantments.neoforge.mixin;
 
 import com.zhonz.moreenchantments.enchantment.effect.ToughnessEffect;
-import com.zhonz.moreenchantments.enchantment.ModEnchantments;
-import com.zhonz.moreenchantments.event.TimedCombatEffects;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
@@ -44,7 +42,7 @@ public abstract class PlayerShieldBlockMixin {
         // 检查盾是否有坚韧附魔
         if (!ToughnessEffect.active(useItem)) return;
 
-        if (!TimedCombatEffects.triggerToughness(self)) return;
+        if (!ToughnessEffect.triggerToughness(self)) return;
         if (self.level() instanceof ServerLevel serverLevel) {
             serverLevel.playSound(null, self.getX(), self.getY(), self.getZ(),
                     SoundEvents.SHIELD_BREAK, SoundSource.PLAYERS, 1.0f, 0.7f);

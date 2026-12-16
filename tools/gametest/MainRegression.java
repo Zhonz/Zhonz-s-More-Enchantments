@@ -1,7 +1,5 @@
 package com.zhonz.moreenchantments.command.test;
 
-import com.zhonz.moreenchantments.command.test.TestKit;
-import com.zhonz.moreenchantments.command.test.TestRegistry;
 import com.zhonz.moreenchantments.ZhonzMoreEnchantments;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;

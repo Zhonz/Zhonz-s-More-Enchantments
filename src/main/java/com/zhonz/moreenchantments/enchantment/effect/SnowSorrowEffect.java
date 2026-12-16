@@ -40,5 +40,4 @@ public final class SnowSorrowEffect {
         return freezing ? 1.5D : 1.0D;
     }
 
-
 }

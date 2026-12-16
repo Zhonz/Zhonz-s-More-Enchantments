@@ -1,10 +1,9 @@
 package com.zhonz.moreenchantments.event;
 
-import com.zhonz.moreenchantments.event.ModEventHandlers;
-import com.zhonz.moreenchantments.event.MercyAverages;
-import com.zhonz.moreenchantments.enchantment.effect.PerfunctoryEffect;
 import com.zhonz.moreenchantments.ZhonzMoreEnchantments;
 import com.zhonz.moreenchantments.enchantment.ModEnchantments;
+import com.zhonz.moreenchantments.enchantment.effect.PerfunctoryEffect;
+import java.util.Set;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.Registries;
@@ -22,8 +21,6 @@ import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.util.FakePlayerFactory;
 import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
-
-import java.util.Set;
 
 public final class EnchantmentScenarios {
     public static void verify(GameTestHelper helper) {

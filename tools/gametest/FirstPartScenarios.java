@@ -1,16 +1,15 @@
 package com.zhonz.moreenchantments.event;
 
-import com.zhonz.moreenchantments.event.ModEventHandlers;
-import com.zhonz.moreenchantments.event.TimedCombatEffects;
-import com.zhonz.moreenchantments.event.IncomingDamageRules;
-import com.zhonz.moreenchantments.enchantment.effect.LuxuriousHopeEffect;
-import com.zhonz.moreenchantments.enchantment.effect.GoldWineCupEffect;
-import com.zhonz.moreenchantments.enchantment.effect.SnowSorrowEffect;
-import com.zhonz.moreenchantments.enchantment.ModEnchantments;
 import com.zhonz.moreenchantments.common.storage.EntityDataStorage;
+import com.zhonz.moreenchantments.enchantment.ModEnchantments;
+import com.zhonz.moreenchantments.enchantment.effect.CeaselessHuntEffect;
+import com.zhonz.moreenchantments.enchantment.effect.FinalCountdownEffect;
+import com.zhonz.moreenchantments.enchantment.effect.GoldWineCupEffect;
+import com.zhonz.moreenchantments.enchantment.effect.LuxuriousHopeEffect;
+import com.zhonz.moreenchantments.enchantment.effect.SnowSorrowEffect;
 import com.zhonz.moreenchantments.util.WeepingFireHelper;
+import java.util.List;
 import net.minecraft.core.component.DataComponents;
-import net.minecraft.world.entity.projectile.ThrownTrident;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceKey;
@@ -18,6 +17,7 @@ import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.projectile.ThrownTrident;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -25,8 +25,6 @@ import net.minecraft.world.item.component.ItemContainerContents;
 import net.minecraft.world.item.enchantment.Enchantment;
 import net.neoforged.neoforge.common.util.FakePlayerFactory;
 import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
-
-import java.util.List;
 
 final class FirstPartScenarios {
     private static ItemStack enchanted(Item item, ResourceKey<Enchantment> key) {
@@ -37,18 +35,18 @@ final class FirstPartScenarios {
 
     static void verify(GameTestHelper helper) {
         var data = new CompoundTag();
-        helper.assertTrue(IncomingDamageRules.updateHunt(data, 0) == 0, "hunt first contact");
+        helper.assertTrue(CeaselessHuntEffect.updateHunt(data, 0) == 0, "hunt first contact");
         for (int i = 1; i <= 12; i++) {
-            helper.assertTrue(IncomingDamageRules.updateHunt(data, i) == i, "hunt stacks");
+            helper.assertTrue(CeaselessHuntEffect.updateHunt(data, i) == i, "hunt stacks");
         }
-        IncomingDamageRules.expireHunt(data, 111);
-        helper.assertTrue(data.getInt(IncomingDamageRules.HUNT_STACKS) == 12, "hunt 99 ticks");
-        IncomingDamageRules.expireHunt(data, 112);
-        IncomingDamageRules.expireHunt(data, 112);
-        helper.assertTrue(data.getInt(IncomingDamageRules.HUNT_STACKS) == 11, "hunt 100 ticks");
-        helper.assertTrue(IncomingDamageRules.updateHunt(data, 312) == 9, "hunt resume");
-        helper.assertTrue(IncomingDamageRules.updateHunt(data, 313) == 10, "hunt next hit");
-        IncomingDamageRules.expireHunt(data, 1313);
+        CeaselessHuntEffect.expireHunt(data, 111);
+        helper.assertTrue(data.getInt(CeaselessHuntEffect.HUNT_STACKS) == 12, "hunt 99 ticks");
+        CeaselessHuntEffect.expireHunt(data, 112);
+        CeaselessHuntEffect.expireHunt(data, 112);
+        helper.assertTrue(data.getInt(CeaselessHuntEffect.HUNT_STACKS) == 11, "hunt 100 ticks");
+        helper.assertTrue(CeaselessHuntEffect.updateHunt(data, 312) == 9, "hunt resume");
+        helper.assertTrue(CeaselessHuntEffect.updateHunt(data, 313) == 10, "hunt next hit");
+        CeaselessHuntEffect.expireHunt(data, 1313);
         helper.assertTrue(data.isEmpty(), "hunt cleanup");
 
         var player = FakePlayerFactory.getMinecraft(helper.getLevel());
@@ -93,13 +91,13 @@ final class FirstPartScenarios {
 
         var victim = helper.spawn(EntityType.PIG, 3, 2, 2);
         try {
-            TimedCombatEffects.startCountdown(victim);
+            FinalCountdownEffect.startCountdown(victim);
             var state = EntityDataStorage.getData(victim);
             long now = helper.getLevel().getGameTime();
             helper.assertTrue(state.getLong("zhonz_final_countdown_until") == now + 200, "countdown duration");
             victim.hurt(victim.damageSources().generic(), 2);
             state.putLong("zhonz_final_countdown_until", now + 1);
-            TimedCombatEffects.startCountdown(victim);
+            FinalCountdownEffect.startCountdown(victim);
             helper.assertTrue(state.getLong("zhonz_final_countdown_until") == now + 1, "countdown fixed deadline");
             victim.invulnerableTime = 0;
             victim.hurt(victim.damageSources().generic(), 3);

@@ -28,6 +28,15 @@ def check_resources():
         raise ValueError(f"EnchantIds differs from data: {set(definitions) ^ set(ids.values())}")
     if keys != {name: name for name in ids}:
         raise ValueError("EnchantmentKeys must reference the corresponding EnchantIds constants")
+    effects = JAVA / "enchantment/effect"
+    expected = {"".join(word.title() for word in key.split("_")) + "Effect" for key in definitions}
+    actual = {file.stem for file in effects.glob("*Effect.java")}
+    if expected != actual:
+        raise ValueError(f"Effect files differ from enchantment ids: {expected ^ actual}")
+    for name in expected:
+        source = (effects / (name + ".java")).read_text(encoding="utf-8")
+        if f"public final class {name} " not in source or "public static " not in source:
+            raise ValueError(f"Missing effect implementation in {name}.java")
     for locale in ("zh_cn", "en_us"):
         lang = read(RES / "assets" / MOD / "lang" / f"{locale}.json")
         for identifier, data in definitions.items():
@@ -35,7 +44,7 @@ def check_resources():
             if data["description"].get("translate") != key or not lang.get(key):
                 raise ValueError(f"{locale}: {key}")
     check_descriptions(definitions)
-    print("91 enchantment definitions, Java keys and names OK", flush=True)
+    print("91 enchantment definitions, effect files, Java keys and names OK", flush=True)
 
 
 def check_descriptions(definitions):
@@ -63,6 +72,8 @@ def check_descriptions(definitions):
             raise ValueError(f"Duplicate design entry {name}")
         seen.add(name)
         carrier = re.search(r"可附魔\*\*:(.+)", design)[1].strip()
+        if name in {"hang", "gold_wine_cup"} and data["supported_items"] != {"type": "neoforge:any"}:
+            raise ValueError(f"{name}: must support all items")
         expected = carriers.get(carrier)
         if expected and data["supported_items"].split("/")[-1].split(":")[-1] != expected:
             raise ValueError(f"{name}: expected {carrier}, got {data['supported_items']}")

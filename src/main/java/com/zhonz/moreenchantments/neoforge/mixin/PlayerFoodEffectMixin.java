@@ -1,10 +1,8 @@
 package com.zhonz.moreenchantments.neoforge.mixin;
 
 import com.zhonz.moreenchantments.enchantment.effect.ScavengerEffect;
-import com.zhonz.moreenchantments.enchantment.ModEnchantments;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
-import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.food.FoodProperties;

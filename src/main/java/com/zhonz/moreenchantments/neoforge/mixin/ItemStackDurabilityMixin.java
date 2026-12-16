@@ -1,8 +1,8 @@
 package com.zhonz.moreenchantments.neoforge.mixin;
 
-import com.zhonz.moreenchantments.enchantment.ModEnchantments;
 import com.zhonz.moreenchantments.common.storage.EntityDataStorage;
-import com.zhonz.moreenchantments.event.TimedCombatEffects;
+import com.zhonz.moreenchantments.enchantment.ModEnchantments;
+import com.zhonz.moreenchantments.enchantment.effect.ToughnessEffect;
 import com.zhonz.moreenchantments.event.DurabilityRules;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerLevel;
@@ -84,7 +84,7 @@ public class ItemStackDurabilityMixin {
         // 物品自定义耐久逻辑及实际破损回调，且不会重入本注入点。
         self.hurtAndBreak(amount, level, entity, item -> {
             entity.onEquippedItemBroken(item, slot);
-            if (toughShield && TimedCombatEffects.triggerToughness(entity)) {
+            if (toughShield && ToughnessEffect.triggerToughness(entity)) {
                 level.playSound(null, entity.getX(), entity.getY(), entity.getZ(),
                         SoundEvents.SHIELD_BREAK, SoundSource.PLAYERS, 1.0f, 0.8f);
             }

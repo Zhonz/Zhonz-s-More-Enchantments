@@ -10,10 +10,10 @@ import net.minecraft.world.entity.ai.attributes.Attribute;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.player.Player;
+
 import static com.zhonz.moreenchantments.enchantment.EquipmentEnchantments.getEnchantmentLevel;
 import static com.zhonz.moreenchantments.event.TransientAttributes.rl;
 import static com.zhonz.moreenchantments.event.TransientAttributes.setTransient;
-import static net.minecraft.world.entity.ai.attributes.AttributeModifier.Operation.ADD_MULTIPLIED_BASE;
 
 public final class PrimalSufferingEffect {
     private PrimalSufferingEffect() {}

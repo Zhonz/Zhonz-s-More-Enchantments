@@ -12,10 +12,13 @@ import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
+
 import static com.zhonz.moreenchantments.common.storage.EntityDataStorage.getEntityData;
 import static com.zhonz.moreenchantments.enchantment.EquipmentEnchantments.getSlotEnchantmentLevel;
 
 public final class FoolsMaskEffect {
+    public static final String KEY_FOOLS_MASK_LUCKY = "zhonz_fools_mask_lucky";
+
     private FoolsMaskEffect() {}
 
     private static final String KEY_FOOLS_MASK_CHANGE_TICK = "zhonz_fools_mask_change_tick";
@@ -23,7 +26,7 @@ public final class FoolsMaskEffect {
     public static void applyFoolsMaskOnHit(LivingEntity defender) {
         if (getSlotEnchantmentLevel(defender, ModEnchantments.FOOLS_MASK, EquipmentSlot.HEAD) <= 0) return;
         CompoundTag data = getEntityData(defender);
-        if (data.getBoolean(EffectSupport.KEY_FOOLS_MASK_LUCKY)) {
+        if (data.getBoolean(KEY_FOOLS_MASK_LUCKY)) {
             applyRandomBuff(defender);
         } else {
             applyRandomDebuff(defender);
@@ -36,7 +39,7 @@ public final class FoolsMaskEffect {
         if (tickCount < changeTick) return;
 
         boolean isLucky = EffectSupport.RANDOM.nextBoolean();
-        data.putBoolean(EffectSupport.KEY_FOOLS_MASK_LUCKY, isLucky);
+        data.putBoolean(KEY_FOOLS_MASK_LUCKY, isLucky);
         data.putInt(KEY_FOOLS_MASK_CHANGE_TICK, tickCount + EffectSupport.RANDOM.nextInt(1181) + 20);
 
         if (player.level() instanceof ServerLevel) {

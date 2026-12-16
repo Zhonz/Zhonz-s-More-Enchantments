@@ -1,9 +1,8 @@
 package com.zhonz.moreenchantments.event;
 
-import com.zhonz.moreenchantments.event.RepeatDamage;
+import com.zhonz.moreenchantments.enchantment.ModEnchantments;
 import com.zhonz.moreenchantments.enchantment.effect.BoneBreakEffect;
 import com.zhonz.moreenchantments.enchantment.effect.EraseMeEraseYouEffect;
-import com.zhonz.moreenchantments.enchantment.ModEnchantments;
 import com.zhonz.moreenchantments.util.WeepingFireHelper;
 import dev.shadowsoffire.apothic_attributes.api.ALObjects;
 import net.minecraft.core.registries.Registries;
@@ -68,6 +67,10 @@ final class SecondPartScenarios {
         target.addEffect(new MobEffectInstance(MobEffects.DAMAGE_RESISTANCE, 100, 4));
         target.hurt(new DamageSource(type), 3);
         helper.assertTrue(target.getHealth() == 95 && target.getAbsorptionAmount() == 10, "true damage");
+        target.setItemSlot(EquipmentSlot.OFFHAND, new ItemStack(Items.TOTEM_OF_UNDYING));
+        target.hurt(new DamageSource(type), 200);
+        helper.assertTrue(target.getHealth() == 1 && target.getOffhandItem().isEmpty(), "true damage keeps totem");
+        target.setHealth(95);
         target.removeAllEffects();
         target.setAbsorptionAmount(0);
         target.invulnerableTime = 0;
@@ -95,7 +98,18 @@ final class SecondPartScenarios {
         var first = helper.spawn(EntityType.MOOSHROOM, 1, 2, 1);
         var distant = helper.spawn(EntityType.MOOSHROOM, 1, 2, 2);
         distant.setPos(first.getX() + 20, first.getY(), first.getZ());
-        EraseMeEraseYouEffect.erase(first);
+        var nether = level.getServer().getLevel(net.minecraft.world.level.Level.NETHER);
+        helper.assertTrue(nether != null, "nether available");
+        var remote = EntityType.MOOSHROOM.create(nether);
+        remote.setPos(0, 80, 0);
+        nether.getChunk(0, 0);
+        helper.assertTrue(nether.addFreshEntity(remote), "remote spawn");
+        var wielder = helper.spawn(EntityType.COW, 1, 2, 3);
+        wielder.setItemSlot(EquipmentSlot.MAINHAND, enchanted(Items.IRON_SWORD, ModEnchantments.ERASE_ME_ERASE_YOU));
+        first.hurt(level.damageSources().mobAttack(wielder), 2);
+        helper.assertTrue(!remote.isAlive() && wielder.isAlive(), "erase cross dimension");
+        remote.discard();
+        wielder.discard();
         helper.assertTrue(!first.isAlive() && !distant.isAlive(), "erase distance");
         var fresh = helper.spawn(EntityType.MOOSHROOM, 1, 2, 2);
         var saved = helper.spawn(EntityType.MOOSHROOM, 1, 2, 3);

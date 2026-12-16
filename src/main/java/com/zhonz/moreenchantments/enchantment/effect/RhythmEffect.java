@@ -5,10 +5,13 @@ import com.zhonz.moreenchantments.common.storage.EntityDataStorage;
 import com.zhonz.moreenchantments.enchantment.ModEnchantments;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.entity.LivingEntity;
+
 import static com.zhonz.moreenchantments.common.storage.EntityDataStorage.getEntityData;
 import static com.zhonz.moreenchantments.enchantment.EquipmentEnchantments.getMainHandEnchantmentLevel;
 
 public final class RhythmEffect {
+    public static final String KEY_RHYTHM_HIT_ATTACK = "zhonz_rhythm_hit_attack";
+
     private RhythmEffect() {}
 
     private static final String KEY_RHYTHM_LAST_ATTACK = "zhonz_rhythm_last_attack";
@@ -22,7 +25,7 @@ public final class RhythmEffect {
             long interval = now - data.getLong(KEY_RHYTHM_LAST_ATTACK);
             if (data.contains(KEY_RHYTHM_RECORDED_INTERVAL)
                     && Math.abs(interval - data.getLong(KEY_RHYTHM_RECORDED_INTERVAL)) <= 4) {
-                data.putBoolean(EffectSupport.KEY_RHYTHM_HIT_ATTACK, true);
+                data.putBoolean(KEY_RHYTHM_HIT_ATTACK, true);
             }
             data.putLong(KEY_RHYTHM_RECORDED_INTERVAL, interval);
         }

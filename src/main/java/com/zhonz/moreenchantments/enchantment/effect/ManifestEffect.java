@@ -59,5 +59,4 @@ public final class ManifestEffect {
         self.addEffect(new MobEffectInstance(MobEffects.DAMAGE_RESISTANCE, RESISTANCE_TICKS, 4, false, false));
     }
 
-
 }

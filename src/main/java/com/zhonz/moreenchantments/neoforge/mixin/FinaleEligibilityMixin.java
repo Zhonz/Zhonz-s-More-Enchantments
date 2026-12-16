@@ -1,6 +1,5 @@
 package com.zhonz.moreenchantments.neoforge.mixin;
 
-
 import com.zhonz.moreenchantments.enchantment.effect.FinaleEffect;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.enchantment.Enchantment;

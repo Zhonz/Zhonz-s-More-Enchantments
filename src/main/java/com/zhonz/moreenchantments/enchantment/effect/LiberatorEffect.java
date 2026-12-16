@@ -7,15 +7,18 @@ import com.zhonz.moreenchantments.enchantment.ModEnchantments;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
+
 import static com.zhonz.moreenchantments.enchantment.EquipmentEnchantments.getMainHandEnchantmentLevel;
 
 public final class LiberatorEffect {
+    public static final String KEY_LIBERATOR_LAST_ATTACK = "zhonz_liberator_last_attack";
+
     private LiberatorEffect() {}
 
     public static void tickLiberator(Player player, CompoundTag data) {
         if (getMainHandEnchantmentLevel(player, ModEnchantments.LIBERATOR) <= 0) return;
-        if (!data.contains(EffectSupport.KEY_LIBERATOR_LAST_ATTACK)) {
-            data.putLong(EffectSupport.KEY_LIBERATOR_LAST_ATTACK, player.level().getGameTime());
+        if (!data.contains(KEY_LIBERATOR_LAST_ATTACK)) {
+            data.putLong(KEY_LIBERATOR_LAST_ATTACK, player.level().getGameTime());
         }
     }
 

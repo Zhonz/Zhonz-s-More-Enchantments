@@ -44,5 +44,4 @@ public final class BoneBreakEffect {
         stack.set(DataComponents.ENCHANTMENTS, enchantments.toImmutable());
     }
 
-
 }

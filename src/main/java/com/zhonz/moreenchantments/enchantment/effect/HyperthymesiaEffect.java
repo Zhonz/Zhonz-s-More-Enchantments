@@ -10,6 +10,7 @@ import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.enchantment.Enchantment;
+
 import static com.zhonz.moreenchantments.enchantment.EquipmentEnchantments.getEnchantmentLevel;
 import static com.zhonz.moreenchantments.event.TransientAttributes.rl;
 import static com.zhonz.moreenchantments.event.TransientAttributes.setTransient;

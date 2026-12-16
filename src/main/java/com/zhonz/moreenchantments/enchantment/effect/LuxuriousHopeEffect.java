@@ -1,18 +1,21 @@
 package com.zhonz.moreenchantments.enchantment.effect;
 
+import com.zhonz.moreenchantments.common.damage.EnchantmentLevelLookup;
+import com.zhonz.moreenchantments.common.enchant.EnchantIds;
 import com.zhonz.moreenchantments.enchantment.ModEnchantments;
 import dev.shadowsoffire.apothic_attributes.api.ALObjects;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.player.Player;
+
 import static com.zhonz.moreenchantments.enchantment.EquipmentEnchantments.getEnchantmentLevel;
 import static com.zhonz.moreenchantments.event.TransientAttributes.rl;
 import static com.zhonz.moreenchantments.event.TransientAttributes.setTransient;
-import static net.minecraft.world.entity.ai.attributes.AttributeModifier.Operation.ADD_MULTIPLIED_BASE;
-import static net.minecraft.world.entity.ai.attributes.AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL;
 import static net.minecraft.world.entity.ai.attributes.AttributeModifier.Operation.ADD_VALUE;
 
 public final class LuxuriousHopeEffect {
+
     private LuxuriousHopeEffect() {}
 
     private static final ResourceLocation LUXURIOUS_PIERCE_MODIFIER = rl("luxurious_hope_pierce");
@@ -40,5 +43,9 @@ public final class LuxuriousHopeEffect {
             if (scale > 0) bonus = Math.max(1, base * scale * 0.2) / scale;
         }
         setTransient(player, Attributes.LUCK, LUXURIOUS_LUCK_MODIFIER, bonus, ADD_VALUE);
+    }
+
+    public static double incoming(EnchantmentLevelLookup levels, LivingEntity entity) {
+        return entity.getHealth() >= entity.getMaxHealth() && levels.anySlot(entity, EnchantIds.LUXURIOUS_HOPE) > 0 ? 1.5 : 1;
     }
 }

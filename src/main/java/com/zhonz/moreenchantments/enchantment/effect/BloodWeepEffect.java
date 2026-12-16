@@ -4,6 +4,7 @@ import com.zhonz.moreenchantments.common.damage.EventDamageContext;
 import com.zhonz.moreenchantments.common.enchant.EnchantIds;
 import com.zhonz.moreenchantments.enchantment.ModEnchantments;
 import net.minecraft.world.entity.LivingEntity;
+
 import static com.zhonz.moreenchantments.enchantment.EquipmentEnchantments.getMainHandEnchantmentLevel;
 
 public final class BloodWeepEffect {

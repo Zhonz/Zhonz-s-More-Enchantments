@@ -1,6 +1,5 @@
 package com.zhonz.moreenchantments.neoforge.mixin;
 
-
 import com.zhonz.moreenchantments.enchantment.effect.ManifestEffect;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.LivingEntity;

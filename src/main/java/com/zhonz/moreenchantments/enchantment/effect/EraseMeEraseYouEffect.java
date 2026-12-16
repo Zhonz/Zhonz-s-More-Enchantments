@@ -1,5 +1,6 @@
 package com.zhonz.moreenchantments.enchantment.effect;
 
+import com.zhonz.moreenchantments.enchantment.ModEnchantments;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.Set;
@@ -8,12 +9,17 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.level.saveddata.SavedData;
 import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
+
+import static com.zhonz.moreenchantments.enchantment.EquipmentEnchantments.getMainHandEnchantmentLevel;
+import static com.zhonz.moreenchantments.event.TransientAttributes.rl;
 
 public final class EraseMeEraseYouEffect extends SavedData {
     private static final String MARK = "zhonz_erase_generation";
@@ -96,5 +102,11 @@ public final class EraseMeEraseYouEffect extends SavedData {
         }
     }
 
+    private static final net.minecraft.tags.TagKey<Item> MELEE = net.minecraft.tags.TagKey.create(
+            net.minecraft.core.registries.Registries.ITEM, rl("enchantable/melee_weapon"));
 
+    public static boolean active(LivingEntity attacker, DamageSource source) {
+        return source.getDirectEntity() == attacker && attacker.getMainHandItem().is(MELEE)
+                && getMainHandEnchantmentLevel(attacker, ModEnchantments.ERASE_ME_ERASE_YOU) > 0;
+    }
 }

@@ -1,5 +1,6 @@
 package com.zhonz.moreenchantments.event;
 
+import com.zhonz.moreenchantments.common.damage.ModDamageTypes;
 import com.zhonz.moreenchantments.common.storage.EntityDataStorage;
 import com.zhonz.moreenchantments.enchantment.ModEnchantments;
 import com.zhonz.moreenchantments.enchantment.effect.CeaselessHuntEffect;
@@ -112,9 +113,13 @@ final class FirstPartScenarios {
             var projectile = new ThrownTrident(helper.getLevel(), player, trident);
             var source = victim.damageSources().trident(projectile, player);
             helper.assertTrue(WeepingFireHelper.attackWeapon(source, player).is(Items.TRIDENT), "snow projectile weapon");
-            helper.assertTrue(SnowSorrowEffect.apply(source, player, victim), "snow projectile combo");
+            victim.invulnerableTime = 0;
+            helper.assertTrue(victim.hurt(source, 1), "snow projectile hit");
+            helper.assertTrue(source.is(ModDamageTypes.FROST) && source.getDirectEntity() == projectile
+                    && source.getEntity() == player, "snow projectile conversion and attribution");
             helper.assertTrue(SnowSorrowEffect.factor(state, now + 199, source) == 1.5
                     && SnowSorrowEffect.factor(state, now + 200, source) == 1, "winter mark expiry");
+            helper.assertTrue(SnowSorrowEffect.apply(source, player, victim), "snow projectile combo");
             helper.getLevel().setWeatherParameters(0, 0, false, false);
         } finally {
             victim.discard();

@@ -9,14 +9,14 @@ import net.minecraft.world.entity.ai.attributes.Attribute;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 
 /** 持续生效的装备属性。以当前实例为准，重登后即使装备未变也能恢复瞬时修饰符。 */
-final class TransientAttributes {
+public final class TransientAttributes {
     private TransientAttributes() {}
 
-    static ResourceLocation rl(String path) {
+    public static ResourceLocation rl(String path) {
         return ResourceLocation.fromNamespaceAndPath(CommonConstants.MODID, path);
     }
 
-    static void setTransient(LivingEntity entity, Holder<Attribute> attribute, ResourceLocation id,
+    public static void setTransient(LivingEntity entity, Holder<Attribute> attribute, ResourceLocation id,
                              double amount, AttributeModifier.Operation operation) {
         var instance = entity.getAttribute(attribute);
         if (instance == null) return;
@@ -28,7 +28,7 @@ final class TransientAttributes {
         if (amount != 0) instance.addTransientModifier(new AttributeModifier(id, amount, operation));
     }
 
-    static void addPercentBonus(LivingEntity entity, ResourceLocation id, double percent) {
+    public static void addPercentBonus(LivingEntity entity, ResourceLocation id, double percent) {
         setTransient(entity, ZhonzAttributes.BONUS_DAMAGE, id, percent, AttributeModifier.Operation.ADD_VALUE);
     }
 }

@@ -1,4 +1,4 @@
-package com.zhonz.moreenchantments.util;
+package com.zhonz.moreenchantments.enchantment.effect;
 
 import com.zhonz.moreenchantments.enchantment.ModEnchantments;
 import net.minecraft.world.effect.MobEffectInstance;
@@ -8,21 +8,7 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 
-/**
- * "于此显圣"的共享触发逻辑。
- *
- * 设计口径(用户确认): 只要「免死」生效, 且该实体身上持有带「于此显圣」的不死图腾,
- * 就触发显圣(周围生物定身 3 秒 / 自身抗性提升 V 30 秒)。
- * 覆盖 4 条免死路径:
- * <ul>
- *   <li>原版不死图腾消耗 —— {@code ManifestTotemMixin} 钩 checkTotemDeathProtection</li>
- *   <li>智能图腾(从背包消耗图腾) —— 看被消耗的那颗图腾</li>
- *   <li>自地狱中归来 / 神护 —— 看主手/副手是否持有该附魔图腾</li>
- * </ul>
- *
- * 注意: 本类是普通工具类, 不放 mixin 包(mixin 类不可被外部引用); mixin 反向引用本类是允许的。
- */
-public final class ManifestHelper {
+public final class ManifestEffect {
 
     /** 显圣范围(格)。 */
     private static final double RADIUS = 16.0;
@@ -31,7 +17,7 @@ public final class ManifestHelper {
     /** 自身抗性提升时长(tick): 30 秒。 */
     private static final int RESISTANCE_TICKS = 600;
 
-    private ManifestHelper() {
+    private ManifestEffect() {
     }
 
     public static void applyTotemEffects(LivingEntity entity) {
@@ -72,4 +58,6 @@ public final class ManifestHelper {
         self.setAbsorptionAmount(absorption);
         self.addEffect(new MobEffectInstance(MobEffects.DAMAGE_RESISTANCE, RESISTANCE_TICKS, 4, false, false));
     }
+
+
 }

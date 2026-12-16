@@ -1,5 +1,11 @@
 package com.zhonz.moreenchantments.event;
 
+import com.zhonz.moreenchantments.event.ModEventHandlers;
+import com.zhonz.moreenchantments.event.TimedCombatEffects;
+import com.zhonz.moreenchantments.event.IncomingDamageRules;
+import com.zhonz.moreenchantments.enchantment.effect.LuxuriousHopeEffect;
+import com.zhonz.moreenchantments.enchantment.effect.GoldWineCupEffect;
+import com.zhonz.moreenchantments.enchantment.effect.SnowSorrowEffect;
 import com.zhonz.moreenchantments.enchantment.ModEnchantments;
 import com.zhonz.moreenchantments.common.storage.EntityDataStorage;
 import com.zhonz.moreenchantments.util.WeepingFireHelper;
@@ -65,24 +71,24 @@ final class FirstPartScenarios {
             var chest = new ItemStack(Items.CHEST);
             chest.set(DataComponents.CONTAINER, contents);
             inventory.setItem(15, chest);
-            EquipmentAttributeEffects.tickGoldWineCup(player);
+            GoldWineCupEffect.tickGoldWineCup(player);
             helper.assertTrue(Math.abs(player.getAttributeValue(Attributes.ATTACK_SPEED) - speed * 1.1) < 1e-5,
                     "cup counts loose and shulker emeralds once");
             player.setItemSlot(EquipmentSlot.CHEST, enchanted(Items.IRON_CHESTPLATE, ModEnchantments.LUXURIOUS_HOPE));
             player.setHealth(5);
             luck.setBaseValue(0);
-            EquipmentAttributeEffects.tickLuxuriousHope(player);
+            LuxuriousHopeEffect.tickLuxuriousHope(player);
             helper.assertTrue(luck.getValue() == 1, "luck minimum");
             luck.setBaseValue(10);
-            EquipmentAttributeEffects.tickLuxuriousHope(player);
-            EquipmentAttributeEffects.tickLuxuriousHope(player);
+            LuxuriousHopeEffect.tickLuxuriousHope(player);
+            LuxuriousHopeEffect.tickLuxuriousHope(player);
             helper.assertTrue(luck.getValue() == 12, "luck feedback");
         } finally {
             inventory.clearContent();
             luck.setBaseValue(initialLuck);
             player.setHealth(health);
-            EquipmentAttributeEffects.tickLuxuriousHope(player);
-            EquipmentAttributeEffects.tickGoldWineCup(player);
+            LuxuriousHopeEffect.tickLuxuriousHope(player);
+            GoldWineCupEffect.tickGoldWineCup(player);
         }
 
         var victim = helper.spawn(EntityType.PIG, 3, 2, 2);
@@ -108,9 +114,9 @@ final class FirstPartScenarios {
             var projectile = new ThrownTrident(helper.getLevel(), player, trident);
             var source = victim.damageSources().trident(projectile, player);
             helper.assertTrue(WeepingFireHelper.attackWeapon(source, player).is(Items.TRIDENT), "snow projectile weapon");
-            helper.assertTrue(WinterMark.apply(source, player, victim), "snow projectile combo");
-            helper.assertTrue(WinterMark.factor(state, now + 199, source) == 1.5
-                    && WinterMark.factor(state, now + 200, source) == 1, "winter mark expiry");
+            helper.assertTrue(SnowSorrowEffect.apply(source, player, victim), "snow projectile combo");
+            helper.assertTrue(SnowSorrowEffect.factor(state, now + 199, source) == 1.5
+                    && SnowSorrowEffect.factor(state, now + 200, source) == 1, "winter mark expiry");
             helper.getLevel().setWeatherParameters(0, 0, false, false);
         } finally {
             victim.discard();

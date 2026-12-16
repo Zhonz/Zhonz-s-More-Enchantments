@@ -36,7 +36,7 @@ public final class TimedCombatEffects {
 
     private TimedCombatEffects() {}
 
-    static void wound(LivingEntity target) {
+    public static void wound(LivingEntity target) {
         EntityDataStorage.getEntityData(target).putLong(WOUND, target.level().getGameTime() + 100);
         setWound(target, true);
     }
@@ -45,7 +45,7 @@ public final class TimedCombatEffects {
         setTransient(target, ALObjects.Attributes.HEALING_RECEIVED, HEALING, active ? -0.3 : 0, ADD_MULTIPLIED_TOTAL);
     }
 
-    static void eyeLamp(LivingEntity target) {
+    public static void eyeLamp(LivingEntity target) {
         EntityDataStorage.getEntityData(target).putLong(LAMP, target.level().getGameTime() + 60);
         setLamp(target, true);
     }
@@ -74,14 +74,14 @@ public final class TimedCombatEffects {
         setTransient(target, Attributes.ARMOR_TOUGHNESS, ARMOR_TOUGHNESS, amount, ADD_VALUE);
     }
 
-    static void startCountdown(LivingEntity target) {
+    public static void startCountdown(LivingEntity target) {
         CompoundTag data = EntityDataStorage.getEntityData(target);
         if (data.contains(COUNTDOWN)) return;
         data.putLong(COUNTDOWN, target.level().getGameTime() + 200);
         data.putFloat(DAMAGE, 0);
     }
 
-    static void recordDamage(LivingEntity target, float amount) {
+    public static void recordDamage(LivingEntity target, float amount) {
         CompoundTag data = EntityDataStorage.getDataIfExists(target);
         if (data != null && data.getLong(COUNTDOWN) > target.level().getGameTime()) {
             data.putFloat(DAMAGE, data.getFloat(DAMAGE) + amount);
@@ -94,7 +94,7 @@ public final class TimedCombatEffects {
         return false;
     }
 
-    static void tick(LivingEntity target) {
+    public static void tick(LivingEntity target) {
         CompoundTag data = EntityDataStorage.getDataIfExists(target);
         if (data == null) return;
         long now = target.level().getGameTime();

@@ -1,5 +1,8 @@
-package com.zhonz.moreenchantments.event;
+package com.zhonz.moreenchantments.enchantment.effect;
 
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.Set;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
@@ -12,11 +15,6 @@ import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 
-import java.util.ArrayList;
-import java.util.HashSet;
-import java.util.Set;
-
-/** 按存档、实体类型记录清除次数。已处理过的实体和新生成的实体都携带当前编号。 */
 public final class EraseMeEraseYouEffect extends SavedData {
     private static final String MARK = "zhonz_erase_generation";
     private static final Factory<EraseMeEraseYouEffect> FACTORY = new Factory<>(
@@ -28,7 +26,7 @@ public final class EraseMeEraseYouEffect extends SavedData {
     private final CompoundTag generations = new CompoundTag();
     private final Set<LivingEntity> pending = new HashSet<>();
 
-    static EraseMeEraseYouEffect get(MinecraftServer server) {
+    public static EraseMeEraseYouEffect get(MinecraftServer server) {
         return server.overworld().getDataStorage().computeIfAbsent(FACTORY, "zhonz_erase");
     }
 
@@ -42,7 +40,7 @@ public final class EraseMeEraseYouEffect extends SavedData {
         return BuiltInRegistries.ENTITY_TYPE.getKey(target.getType()).toString();
     }
 
-    static void erase(LivingEntity target) {
+    public static void erase(LivingEntity target) {
         var server = ((ServerLevel) target.level()).getServer();
         var data = get(server);
         String key = type(target);
@@ -63,12 +61,12 @@ public final class EraseMeEraseYouEffect extends SavedData {
     }
 
     // 旧存档中的玩家首次登录可能没有编号。新玩家没有读档事件。
-    static void loadPlayer(PlayerEvent.LoadFromFile event) {
+    public static void loadPlayer(PlayerEvent.LoadFromFile event) {
         var tag = event.getEntity().getPersistentData();
         if (!tag.contains(MARK)) tag.putLong(MARK, 0);
     }
 
-    static void join(EntityJoinLevelEvent event) {
+    public static void join(EntityJoinLevelEvent event) {
         if (!(event.getLevel() instanceof ServerLevel level) || !(event.getEntity() instanceof LivingEntity living)) return;
         var data = get(level.getServer());
         long generation = data.generations.getLong(type(living));
@@ -83,11 +81,11 @@ public final class EraseMeEraseYouEffect extends SavedData {
         }
     }
 
-    static void finish(ServerTickEvent.Post event) {
+    public static void finish(ServerTickEvent.Post event) {
         get(event.getServer()).flush();
     }
 
-    void flush() {
+    public void flush() {
         if (pending.isEmpty()) return;
         var victims = new ArrayList<>(pending);
         pending.clear();
@@ -97,4 +95,6 @@ public final class EraseMeEraseYouEffect extends SavedData {
             victim.kill();
         }
     }
+
+
 }

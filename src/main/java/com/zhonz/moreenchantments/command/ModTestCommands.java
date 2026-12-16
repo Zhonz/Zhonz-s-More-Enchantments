@@ -1,5 +1,6 @@
 package com.zhonz.moreenchantments.command;
 
+import com.zhonz.moreenchantments.enchantment.effect.BloodPathEffect;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
@@ -1101,7 +1102,7 @@ public class ModTestCommands {
             killsTag.putInt(mobKey, kills);
         });
 
-        int actualCount = ModEventHandlers.getBloodPathKillCount(weapon, mobKey);
+        int actualCount = BloodPathEffect.getBloodPathKillCount(weapon, mobKey);
         float bonusPct = actualCount * 0.1f;
         final String finalMobKey = mobKey;
         context.getSource().sendSuccess(() -> Component.literal(

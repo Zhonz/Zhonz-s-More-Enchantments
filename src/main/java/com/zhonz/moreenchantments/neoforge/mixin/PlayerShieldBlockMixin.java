@@ -1,5 +1,6 @@
 package com.zhonz.moreenchantments.neoforge.mixin;
 
+import com.zhonz.moreenchantments.enchantment.effect.ToughnessEffect;
 import com.zhonz.moreenchantments.enchantment.ModEnchantments;
 import com.zhonz.moreenchantments.event.TimedCombatEffects;
 import net.minecraft.server.level.ServerLevel;
@@ -41,7 +42,7 @@ public abstract class PlayerShieldBlockMixin {
         if (!useItem.is(Items.SHIELD)) return;
 
         // 检查盾是否有坚韧附魔
-        if (useItem.getEnchantmentLevel(ModEnchantments.getHolder(ModEnchantments.TOUGHNESS)) <= 0) return;
+        if (!ToughnessEffect.active(useItem)) return;
 
         if (!TimedCombatEffects.triggerToughness(self)) return;
         if (self.level() instanceof ServerLevel serverLevel) {

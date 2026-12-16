@@ -1,5 +1,7 @@
 package com.zhonz.moreenchantments.event;
 
+import com.zhonz.moreenchantments.enchantment.effect.SnowSorrowEffect;
+import com.zhonz.moreenchantments.enchantment.effect.FleshSacrificeEffect;
 import com.zhonz.moreenchantments.common.damage.EnchantmentLevelLookup;
 import com.zhonz.moreenchantments.common.enchant.EnchantIds;
 import com.zhonz.moreenchantments.common.storage.EntityDataStorage;
@@ -11,7 +13,7 @@ import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
 
 /** 受击倍率分为受击前的装备快照和副作用执行后的事件判定。 */
-final class IncomingDamageRules {
+public final class IncomingDamageRules {
     private static final String SEA_START = "zhonz_my_sea_domain_start";
     private static final String SEA_UNTIL = "zhonz_my_sea_domain_until";
     private static final String PROPHET_ACTIVE = "zhonz_prophets_call_active";
@@ -20,11 +22,11 @@ final class IncomingDamageRules {
     private static final String DUSK_UNTIL = "zhonz_burning_dusk_until";
     private static final String PALE_UNTIL = "zhonz_pale_midnight_vuln_until";
     private static final String HUNT_LAST = "zhonz_ceaseless_last_combat";
-    static final String HUNT_STACKS = "zhonz_ceaseless_stacks";
+    public static final String HUNT_STACKS = "zhonz_ceaseless_stacks";
 
     private IncomingDamageRules() {}
 
-    static double equipment(EnchantmentLevelLookup levels, LivingEntity entity) {
+    public static double equipment(EnchantmentLevelLookup levels, LivingEntity entity) {
         double product = 1.0D;
         float health = entity.getHealth();
         float max = entity.getMaxHealth();
@@ -36,7 +38,7 @@ final class IncomingDamageRules {
             product *= 1.5D;
         }
         if (!entity.getMainHandItem().isEmpty()) {
-            if (levels.mainHand(entity, EnchantIds.FLESH_SACRIFICE) > 0) product *= 1.3D;
+            if (levels.mainHand(entity, EnchantIds.FLESH_SACRIFICE) > 0) product *= FleshSacrificeEffect.incoming();
             else if (levels.mainHand(entity, EnchantIds.BONE_BREAK) > 0) product *= 0.7D;
         }
         double y = entity.getY();
@@ -46,7 +48,7 @@ final class IncomingDamageRules {
         return product;
     }
 
-    static void markSea(CompoundTag data, long now) {
+    public static void markSea(CompoundTag data, long now) {
         if (!data.contains(SEA_START) || seaExpired(data, now)) {
             data.putLong(SEA_START, now);
         }
@@ -57,16 +59,16 @@ final class IncomingDamageRules {
         return DefenseRules.seaExpired(data.getLong(SEA_START), data.getLong(SEA_UNTIL), now);
     }
 
-    static void markProphet(CompoundTag data, long now) {
+    public static void markProphet(CompoundTag data, long now) {
         data.putBoolean(PROPHET_ACTIVE, true);
         data.putLong(PROPHET_UNTIL, now + 80);
     }
 
-    static void markPale(CompoundTag data, long now) {
+    public static void markPale(CompoundTag data, long now) {
         data.putLong(PALE_UNTIL, now + 600);
     }
 
-    static void addBurningDusk(CompoundTag data, long now, float add) {
+    public static void addBurningDusk(CompoundTag data, long now, float add) {
         expireDusk(data, now);
         data.putFloat(DUSK_PCT, data.getFloat(DUSK_PCT) + add);
         data.putLong(DUSK_UNTIL, now + 200);
@@ -80,7 +82,7 @@ final class IncomingDamageRules {
     }
 
     // 玩家 tick 和非玩家受击共用同一过期判定。
-    static void expireTimedMarks(CompoundTag data, long now) {
+    public static void expireTimedMarks(CompoundTag data, long now) {
         expireDusk(data, now);
         if (data.contains(PALE_UNTIL) && now >= data.getLong(PALE_UNTIL)) data.remove(PALE_UNTIL);
     }
@@ -88,7 +90,7 @@ final class IncomingDamageRules {
     // 保存上次交战时的层数。按绝对时间重算，避免 tick 和命中在同一刻重复扣层。
     private static final String HUNT_PEAK = "zhonz_ceaseless_at_hit";
 
-    static void expireHunt(CompoundTag data, long now) {
+    public static void expireHunt(CompoundTag data, long now) {
         if (!data.contains(HUNT_LAST)) return;
         long elapsed = now - data.getLong(HUNT_LAST);
         if (elapsed >= 0 && elapsed < DefenseRules.HUNT_WINDOW) return;
@@ -102,7 +104,7 @@ final class IncomingDamageRules {
         }
     }
 
-    static int updateHunt(CompoundTag data, long now) {
+    public static int updateHunt(CompoundTag data, long now) {
         int stacks = data.contains(HUNT_LAST)
                 ? DefenseRules.huntStacks(now - data.getLong(HUNT_LAST), data.getInt(HUNT_PEAK)) : 0;
         data.putLong(HUNT_LAST, now);
@@ -111,7 +113,7 @@ final class IncomingDamageRules {
         return stacks;
     }
 
-    static double onHit(EnchantmentLevelLookup levels, LivingEntity defender, DamageSource source) {
+    public static double onHit(EnchantmentLevelLookup levels, LivingEntity defender, DamageSource source) {
         long now = defender.level().getGameTime();
         CompoundTag data = EntityDataStorage.getDataIfExists(defender);
         double product = 1.0D;
@@ -133,7 +135,7 @@ final class IncomingDamageRules {
                     product *= 2.7D;
                 }
             }
-            product *= WinterMark.factor(data, now, source);
+            product *= SnowSorrowEffect.factor(data, now, source);
             float pct = data.getFloat(DUSK_PCT);
             if (pct > 0 && (source.is(DamageTypeTags.IS_FIRE) || source.is(WeepingFireHelper.WEEPING_FIRE))) {
                 product *= 1.0F + pct;

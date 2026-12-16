@@ -1,33 +1,24 @@
 package com.zhonz.moreenchantments.common.damage;
 
 import com.zhonz.moreenchantments.common.enchant.EnchantIds;
-import com.zhonz.moreenchantments.common.storage.EntityDataStorage;
-import net.minecraft.nbt.CompoundTag;
-import net.minecraft.world.entity.EquipmentSlot;
+import com.zhonz.moreenchantments.enchantment.effect.ArmyBreakerEffect;
+import com.zhonz.moreenchantments.enchantment.effect.BloodPathEffect;
+import com.zhonz.moreenchantments.enchantment.effect.BloodWeepEffect;
+import com.zhonz.moreenchantments.enchantment.effect.CeaselessHuntEffect;
+import com.zhonz.moreenchantments.enchantment.effect.ChargerEffect;
+import com.zhonz.moreenchantments.enchantment.effect.FoolsMaskEffect;
+import com.zhonz.moreenchantments.enchantment.effect.HaltEffect;
+import com.zhonz.moreenchantments.enchantment.effect.LiberatorEffect;
+import com.zhonz.moreenchantments.enchantment.effect.LonelyNoonEffect;
+import com.zhonz.moreenchantments.enchantment.effect.MySeaDomainEffect;
+import com.zhonz.moreenchantments.enchantment.effect.PaleMidnightEffect;
+import com.zhonz.moreenchantments.enchantment.effect.RhythmEffect;
+import com.zhonz.moreenchantments.enchantment.effect.TitanEffect;
+import com.zhonz.moreenchantments.enchantment.effect.WeepingChildEffect;
 import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.entity.boss.enderdragon.EnderDragon;
-import net.minecraft.world.entity.boss.wither.WitherBoss;
-import net.minecraft.world.item.Items;
 
-import java.util.Random;
-
-/**
- * 攻击事件内"条件判定规则"(stage2 下沉): 乘伤乘积 / 加伤百分比 的纯计算。
- *
- * 平台差异点(等级查询、时序状态键、血路击杀 NBT)全部经 {@link EventDamageContext}
- * 注入/内聚, 本类不 import 任何 NeoForge/Forge 平台 API 与 1.21 专属物品组件 API。
- *
- * 语义(与事件层委托前一致):
- * <ul>
- *   <li>computeConditionalMultiplier — 事件条件型乘伤总乘积(liberator/fools_mask/
- *       lonely_noon/weeping_child/rhythm/snow_wound), 返回 1.0 = 无贡献。</li>
- *   <li>computeBonusPercent — 事件条件型加伤总百分比(charger/my_sea_domain/blood_weep/
- *       army_breaker/blood_path/halt/pale_midnight/ceaseless_hunt), 返回 0.0 = 无贡献。</li>
- * </ul>
- */
 public final class EventDamageConditions {
 
-    private static final Random RANDOM = new Random();
 
     private EventDamageConditions() {
     }
@@ -45,56 +36,11 @@ public final class EventDamageConditions {
     public static double computeConditionalMultiplier(EventDamageContext ctx, LivingEntity attacker,
                                                        LivingEntity defender, boolean snowCombo) {
         double product = 1.0D;
-        // 9. 解放者(Liberator): 距上次攻击越久倍率越高 ×(0.1~20), 乘伤通道(Q1 允许 <1)
-        // 需在事件内更新 last-attack 计时(原 applyLiberator 副作用), 否则连续攻击计时不重置
-        int liberatorLevel = ctx.levels.mainHand(attacker, EnchantIds.LIBERATOR);
-        if (liberatorLevel > 0) {
-            CompoundTag data = EntityDataStorage.getData(attacker);
-            long currentTick = attacker.level().getGameTime();
-            long lastAttackTick = data.getLong(ctx.keyLiberatorLastAttack);
-            long elapsed = data.contains(ctx.keyLiberatorLastAttack) ? currentTick - lastAttackTick : 0;
-            String until = ctx.keyLiberatorLastAttack + "_until";
-            String value = ctx.keyLiberatorLastAttack + "_multiplier";
-            // 固定一秒窗口。窗口内每次攻击重置下次蓄力的起点，但不延长窗口。
-            if (currentTick >= data.getLong(until) || !data.contains(value) || elapsed < 0) {
-                double progress = Math.clamp((elapsed - 100) / 7900.0, 0.0, 1.0);
-                data.putDouble(value, 0.1 + 19.9 * progress);
-                data.putLong(until, currentTick + 20);
-            }
-            data.putLong(ctx.keyLiberatorLastAttack, currentTick);
-            product *= data.getDouble(value);
-        }
-        // 假面的愚者(Fools Mask, 头上): 随机乘伤 ×(1~3) 幸运 或 ×(0.01~1) 不幸(Q1 允许 <1)。
-        // buff/debuff 副作用保留链上; 此处只按同一天平掷乘数。
-        if (ctx.levels.slot(attacker, EnchantIds.FOOLS_MASK, EquipmentSlot.HEAD) > 0) {
-            CompoundTag maskData = EntityDataStorage.getData(attacker);
-            if (maskData.getBoolean(ctx.keyFoolsMaskLucky)) {
-                product *= 1.0D + RANDOM.nextDouble() * RANDOM.nextDouble() * 2.0D;
-            } else {
-                product *= Math.max(0.01D, 1.0D - RANDOM.nextDouble() * RANDOM.nextDouble() * 0.99D);
-            }
-        }
-        // 42. 孤独的正午(Lonely Noon): 对着火目标 ×1.5; 同持燃烧的黄昏 → ×2
-        if (ctx.levels.mainHand(attacker, EnchantIds.LONELY_NOON) > 0 && defender.isOnFire()) {
-            boolean dusk = ctx.levels.mainHand(attacker, EnchantIds.BURNING_DUSK) > 0;
-            product *= dusk ? 2.0D : 1.5D;
-        }
-        // 44. 哭泣之子(Weeping Child): 点燃双方后, 自身燃烧 → ×3(Q2 乘伤);
-        // 同时附魔孤独的正午+燃烧的黄昏 → 再 ×2(原逻辑, 点燃副作用在链上已先执行)
-        if (ctx.levels.mainHand(attacker, EnchantIds.WEEPING_CHILD) > 0 && attacker.isOnFire()) {
-            double wc = 3.0D;
-            if (ctx.levels.mainHand(attacker, EnchantIds.LONELY_NOON) > 0
-                    && ctx.levels.mainHand(attacker, EnchantIds.BURNING_DUSK) > 0) {
-                wc *= 2.0D;
-            }
-            product *= wc;
-        }
-        // 41. 节奏(Rhythm): 攻击间隔命中(+50% ×1.5)标志由链上副作用写入, 读取后清除
-        CompoundTag rhythmData = EntityDataStorage.getEntityData(attacker);
-        if (rhythmData.getBoolean(ctx.keyRhythmHit)) {
-            rhythmData.remove(ctx.keyRhythmHit);
-            product *= 1.5D;
-        }
+        product *= LiberatorEffect.multiplier(ctx, attacker, defender);
+        product *= FoolsMaskEffect.multiplier(ctx, attacker, defender);
+        product *= LonelyNoonEffect.multiplier(ctx, attacker, defender);
+        product *= WeepingChildEffect.multiplier(ctx, attacker, defender);
+        product *= RhythmEffect.multiplier(ctx, attacker, defender);
         // 雪天暴伤单独由 CriticalSetEffects 维护。
         if (snowCombo) product *= 1.5D;
         return product;
@@ -113,58 +59,14 @@ public final class EventDamageConditions {
     public static double computeBonusPercent(EventDamageContext ctx,
                                              LivingEntity attacker, LivingEntity defender) {
         double percent = 0.0D;
-        // 7. 冲锋手: 速度越快伤害越高(移动速度加成 0.1 格/tick ≈ 走路基准, ×等级×0.5)
-        int chargerLevel = ctx.levels.mainHand(attacker, EnchantIds.CHARGER);
-        if (chargerLevel > 0) {
-            double speed = attacker.getDeltaMovement().horizontalDistance() / 0.1;
-            // 缺陷修复: 速度非有限(例如被别的 mod/命令塞入 NaN 向量)时加伤会变成 NaN,
-            // 而 NaN 能穿透 UnifiedDamageEngine 的默认通道早返回判定 → 最终伤害 NaN。
-            // 这里守卫成 0 加成, 保证规则层永不产出非有限值。
-            if (Double.isFinite(speed)) {
-                percent += speed * chargerLevel * 0.5;
-            }
-        }
-        // 11. 我的海疆: 三叉戟攻击额外 +60%
-        if (ctx.levels.mainHand(attacker, EnchantIds.MY_SEA_DOMAIN) > 0
-                && attacker.getMainHandItem().getItem() == Items.TRIDENT) {
-            percent += 0.60;
-        }
-        // 16. 血泣: +20/30/45%(自伤扣血副作用保留链上)
-        int bloodWeepLevel = ctx.levels.mainHand(attacker, EnchantIds.BLOOD_WEEP);
-        if (bloodWeepLevel > 0) {
-            percent += bloodWeepLevel == 1 ? 0.20 : (bloodWeepLevel == 2 ? 0.30 : 0.45);
-        }
-        // 19. 破军: 目标血量低于阈值 → +10/20/30%
-        int armyBreakerLevel = ctx.levels.mainHand(attacker, EnchantIds.ARMY_BREAKER);
-        if (armyBreakerLevel > 0) {
-            float threshold = armyBreakerLevel == 1 ? 0.30f : (armyBreakerLevel == 2 ? 0.40f : 0.50f);
-            float bonus = armyBreakerLevel == 1 ? 0.10f : (armyBreakerLevel == 2 ? 0.20f : 0.30f);
-            if (defender.getHealth() < defender.getMaxHealth() * threshold) {
-                percent += bonus;
-            }
-        }
-        // 34. 血路: 对同种生物每击杀 +0.1%(击杀计数经 ctx 平台实现读取, 避免 common 依赖 1.21 NBT API)
-        if (ctx.levels.mainHand(attacker, EnchantIds.BLOOD_PATH) > 0) {
-            int kills = ctx.bloodPathKills.countOf(attacker, defender);
-            percent += kills * 0.001;
-        }
-        // 54. 止步(Halt): 目标当前不移动 → 伤害 +40%(减速副作用保留链上)
-        if (ctx.levels.mainHand(attacker, EnchantIds.HALT) > 0) {
-            double hSpeed = Math.sqrt(defender.getDeltaMovement().x * defender.getDeltaMovement().x
-                    + defender.getDeltaMovement().z * defender.getDeltaMovement().z);
-            if (hSpeed < 0.01) {
-                percent += 0.40;
-            }
-        }
-        // 56. 惨白的午夜(Pale Midnight, 头盔): 攻击伤害 +50%(无条件, 发光/易伤副作用保留链上)
-        if (ctx.levels.slot(attacker, EnchantIds.PALE_MIDNIGHT, EquipmentSlot.HEAD) > 0) {
-            percent += 0.50;
-        }
-        // 49. 不停狩(Ceaseless Hunt): 连续战斗叠层, 每层伤害 +5%(叠层副作用保留平台层链函数)
-        if (ctx.levels.mainHand(attacker, EnchantIds.CEASELESS_HUNT) > 0) {
-            int stacks = EntityDataStorage.getData(attacker).getInt(ctx.keyCeaselessStacks);
-            percent += 0.05 * stacks;
-        }
+        percent += ChargerEffect.bonus(ctx, attacker, defender);
+        percent += MySeaDomainEffect.bonus(ctx, attacker, defender);
+        percent += BloodWeepEffect.bonus(ctx, attacker, defender);
+        percent += ArmyBreakerEffect.bonus(ctx, attacker, defender);
+        percent += BloodPathEffect.bonus(ctx, attacker, defender);
+        percent += HaltEffect.bonus(ctx, attacker, defender);
+        percent += PaleMidnightEffect.bonus(ctx, attacker, defender);
+        percent += CeaselessHuntEffect.bonus(ctx, attacker, defender);
         return percent;
     }
 
@@ -193,9 +95,6 @@ public final class EventDamageConditions {
 
     /** 是否为精英/BOSS(泰坦判定): 龙/凋灵或带精英标记(键与 /tag 一致)。 */
     public static boolean isEliteOrBoss(LivingEntity entity, String eliteTag) {
-        return entity instanceof EnderDragon || entity instanceof WitherBoss
-                || entity.getPersistentData().getBoolean(eliteTag)
-                // 兼容 /tag @s add zhonz_elite 指令标记
-                || entity.getTags().contains(eliteTag);
+        return TitanEffect.isEliteOrBoss(entity, eliteTag);
     }
 }

@@ -1,5 +1,8 @@
 package com.zhonz.moreenchantments.event;
 
+import com.zhonz.moreenchantments.event.RepeatDamage;
+import com.zhonz.moreenchantments.enchantment.effect.BoneBreakEffect;
+import com.zhonz.moreenchantments.enchantment.effect.EraseMeEraseYouEffect;
 import com.zhonz.moreenchantments.enchantment.ModEnchantments;
 import com.zhonz.moreenchantments.util.WeepingFireHelper;
 import dev.shadowsoffire.apothic_attributes.api.ALObjects;
@@ -38,12 +41,12 @@ final class SecondPartScenarios {
         var player = FakePlayerFactory.getMinecraft(level);
         var sword = enchanted(Items.IRON_SWORD, ModEnchantments.FLESH_SACRIFICE);
         player.setItemSlot(EquipmentSlot.MAINHAND, sword);
-        BoneBreakTimer.start(player);
+        BoneBreakEffect.start(player);
         player.setItemSlot(EquipmentSlot.MAINHAND, ItemStack.EMPTY);
         player.getInventory().setItem(13, sword);
-        BoneBreakTimer.expire(sword, level.getGameTime() + 59);
+        BoneBreakEffect.expire(sword, level.getGameTime() + 59);
         helper.assertTrue(ModEnchantments.getLevel(sword, ModEnchantments.BONE_BREAK) == 1, "bone break 59");
-        BoneBreakTimer.expire(sword, level.getGameTime() + 60);
+        BoneBreakEffect.expire(sword, level.getGameTime() + 60);
         helper.assertTrue(ModEnchantments.getLevel(sword, ModEnchantments.FLESH_SACRIFICE) == 1, "bone break 60");
         player.getInventory().clearContent();
 

@@ -1,22 +1,21 @@
-package com.zhonz.moreenchantments.event;
+package com.zhonz.moreenchantments.enchantment.effect;
 
 import com.zhonz.moreenchantments.common.storage.EntityDataStorage;
+import com.zhonz.moreenchantments.enchantment.ModEnchantments;
 import com.zhonz.moreenchantments.util.WeepingFireHelper;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.DamageTypeTags;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.LivingEntity;
-import com.zhonz.moreenchantments.enchantment.ModEnchantments;
 import net.minecraft.world.level.block.Blocks;
 
-/** 雪的殇在攻击阶段写入冬痕，同次命中的受击阶段即可读到。 */
-final class WinterMark {
+public final class SnowSorrowEffect {
     private static final String UNTIL = "zhonz_winter_mark_until";
 
-    private WinterMark() {}
+    private SnowSorrowEffect() {}
 
-    static boolean apply(DamageSource source, LivingEntity attacker, LivingEntity defender) {
+    public static boolean apply(DamageSource source, LivingEntity attacker, LivingEntity defender) {
         var weapon = WeepingFireHelper.attackWeapon(source, attacker);
         if (ModEnchantments.getLevel(weapon, ModEnchantments.SNOW_SORROW) <= 0) return false;
         var level = defender.level();
@@ -32,7 +31,7 @@ final class WinterMark {
         return combo;
     }
 
-    static double factor(CompoundTag data, long now, DamageSource source) {
+    public static double factor(CompoundTag data, long now, DamageSource source) {
         long until = data.getLong(UNTIL);
         if (until <= 0 || now >= until) return 1.0D;
         boolean freezing = source.is(WeepingFireHelper.FROST) || source.is(DamageTypeTags.IS_FREEZING)
@@ -40,4 +39,6 @@ final class WinterMark {
                     && ModEnchantments.getLevel(WeepingFireHelper.attackWeapon(source, attacker), ModEnchantments.SNOW_WOUND) > 0);
         return freezing ? 1.5D : 1.0D;
     }
+
+
 }

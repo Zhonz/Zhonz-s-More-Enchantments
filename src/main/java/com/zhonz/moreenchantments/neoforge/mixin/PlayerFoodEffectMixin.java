@@ -1,5 +1,6 @@
 package com.zhonz.moreenchantments.neoforge.mixin;
 
+import com.zhonz.moreenchantments.enchantment.effect.ScavengerEffect;
 import com.zhonz.moreenchantments.enchantment.ModEnchantments;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
@@ -33,8 +34,7 @@ public abstract class PlayerFoodEffectMixin {
     @Inject(method = "canBeAffected", at = @At("RETURN"), cancellable = true)
     private void zhonz$foodHunger(MobEffectInstance effect, CallbackInfoReturnable<Boolean> cir) {
         if (zhonz$eating == 0 || !effect.getEffect().equals(MobEffects.HUNGER)) return;
-        if ((Object) this instanceof Player player && ModEnchantments.getLevel(
-                player.getItemBySlot(EquipmentSlot.HEAD), ModEnchantments.SCAVENGER) > 0) {
+        if ((Object) this instanceof Player player && ScavengerEffect.blocksHunger(player)) {
             cir.setReturnValue(false);
         }
     }

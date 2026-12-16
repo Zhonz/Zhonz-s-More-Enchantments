@@ -1,5 +1,8 @@
 package com.zhonz.moreenchantments.event;
 
+import com.zhonz.moreenchantments.event.ModEventHandlers;
+import com.zhonz.moreenchantments.event.MercyAverages;
+import com.zhonz.moreenchantments.enchantment.effect.PerfunctoryEffect;
 import com.zhonz.moreenchantments.ZhonzMoreEnchantments;
 import com.zhonz.moreenchantments.enchantment.ModEnchantments;
 import net.minecraft.core.BlockPos;
@@ -59,14 +62,14 @@ public final class EnchantmentScenarios {
                     .getHolderOrThrow(Enchantments.VANISHING_CURSE), 1);
             player.setItemInHand(hand, cursed);
             double speed = player.getAttributeValue(Attributes.ATTACK_SPEED);
-            EquipmentAttributeEffects.tickPerfunctory(player);
+            PerfunctoryEffect.tickPerfunctory(player);
             helper.assertTrue(Math.abs(player.getAttributeValue(Attributes.ATTACK_SPEED) - speed * .8) < 1e-5, "vanilla curse");
             cursed.enchant(ModEnchantments.getHolder(ModEnchantments.PERFUNCTORY), 1);
-            EquipmentAttributeEffects.tickPerfunctory(player);
+            PerfunctoryEffect.tickPerfunctory(player);
             helper.assertTrue(Math.abs(player.getAttributeValue(Attributes.ATTACK_SPEED) - speed * .8) < 1e-5, "two curses on one item");
         } finally {
             player.getInventory().clearContent();
-            EquipmentAttributeEffects.tickPerfunctory(player);
+            PerfunctoryEffect.tickPerfunctory(player);
         }
 
         var cow = helper.spawn(EntityType.COW, 1, 2, 1);

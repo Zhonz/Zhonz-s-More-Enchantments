@@ -23,7 +23,7 @@ import net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent;
 import java.util.WeakHashMap;
 
 /** 泰坦、庄严哀悼复用已结算的伤害。保留归属和死亡事件，不重复计算攻防倍率。 */
-final class RepeatDamage extends DamageSource {
+public final class RepeatDamage extends DamageSource {
     private record Hit(LivingEntity attacker, LivingEntity target, float amount, boolean mourning) {}
     private record FatalHit(DamageSource source, float amount) {}
 
@@ -39,12 +39,12 @@ final class RepeatDamage extends DamageSource {
         mourning = hit.mourning;
     }
 
-    static boolean hasMourning(AbstractArrow arrow) {
+    public static boolean hasMourning(AbstractArrow arrow) {
         var weapon = arrow.getWeaponItem();
         return weapon != null && ModEnchantments.getLevel(weapon, ModEnchantments.SOLEMN_MOURNING) > 0;
     }
 
-    static void record(LivingDamageEvent.Post event, String eliteTag) {
+    public static void record(LivingDamageEvent.Post event, String eliteTag) {
         var target = event.getEntity();
         var source = event.getSource();
         if (!(target.level() instanceof ServerLevel level) || !(source.getEntity() instanceof LivingEntity attacker)) return;
@@ -66,23 +66,23 @@ final class RepeatDamage extends DamageSource {
     // 盾挡和受击冷却可能令原命中跳过 Pre。只对此类命中在本刻末补一次制裁。
     private static final WeakHashMap<ServerLevel, IdentityHashMap<DamageContainer, Hit>> sanctions = new WeakHashMap<>();
 
-    static void reserveSanction(ServerLevel level, LivingIncomingDamageEvent event, LivingEntity attacker, int rank) {
+    public static void reserveSanction(ServerLevel level, LivingIncomingDamageEvent event, LivingEntity attacker, int rank) {
         var target = event.getEntity();
         sanctions.computeIfAbsent(level, ignored -> new IdentityHashMap<>()).put(event.getContainer(),
                 new Hit(attacker, target, target.getMaxHealth() * rank * 0.01F, false));
     }
 
-    static float takeSanction(LivingDamageEvent.Pre event) {
+    public static float takeSanction(LivingDamageEvent.Pre event) {
         var reserved = sanctions.get(event.getEntity().level());
         Hit hit = reserved == null ? null : reserved.remove(event.getContainer());
         return hit == null ? 0 : hit.amount;
     }
 
-    static void finish(LevelTickEvent.Post event) {
+    public static void finish(LevelTickEvent.Post event) {
         if (event.getLevel() instanceof ServerLevel level) flush(level);
     }
 
-    static void flush(ServerLevel level) {
+    public static void flush(ServerLevel level) {
         var reserved = sanctions.remove(level);
         if (reserved != null) {
             for (var hit : reserved.values()) if (hit.target.isAlive() && hit.target.level() == level) apply(hit);
@@ -94,7 +94,7 @@ final class RepeatDamage extends DamageSource {
         }
     }
 
-    static void burst(LivingDeathEvent event) {
+    public static void burst(LivingDeathEvent event) {
         var victim = event.getEntity();
         var fatal = fatalHits.remove(victim);
         if (fatal == null || fatal.source != event.getSource() || !(fatal.source.getEntity() instanceof LivingEntity attacker)) return;

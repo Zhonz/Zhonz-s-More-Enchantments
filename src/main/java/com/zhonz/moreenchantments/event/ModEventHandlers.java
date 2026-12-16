@@ -162,6 +162,9 @@ public class ModEventHandlers {
         NeoForge.EVENT_BUS.register(ModEventHandlers.class);
         NeoForge.EVENT_BUS.addListener(MercyAverages::finish);
         NeoForge.EVENT_BUS.addListener(RepeatDamage::finish);
+        NeoForge.EVENT_BUS.addListener(EraseMeEraseYouEffect::join);
+        NeoForge.EVENT_BUS.addListener(EraseMeEraseYouEffect::loadPlayer);
+        NeoForge.EVENT_BUS.addListener(EraseMeEraseYouEffect::finish);
         NeoForge.EVENT_BUS.register(ModTestCommands.class);
         // 永劫回归(#59)的重建侧: 启动时(世界加载前)清理待重置的旧地形
         NeoForge.EVENT_BUS.register(EternalReturnEvents.class);
@@ -260,7 +263,7 @@ public class ModEventHandlers {
             if (source.getDirectEntity() == attacker && attacker.getMainHandItem().is(MELEE)
                     && getMainHandEnchantmentLevel(attacker, ModEnchantments.ERASE_ME_ERASE_YOU) > 0) {
                 event.setCanceled(true);
-                eraseSpecies(defender);
+                EraseMeEraseYouEffect.erase(defender);
                 return;
             }
             // --- 1. 终结 Finale: melee weapon with attack-damage >= 7 deals 100000x damage ---
@@ -285,8 +288,7 @@ public class ModEventHandlers {
         if (finaleLevel <= 0) return true;
 
         ItemStack mainHand = attacker.getMainHandItem();
-        if (!mainHand.is(MELEE)) return true;
-        if (attacker.getAttributeValue(Attributes.ATTACK_DAMAGE) < 7.0) return true;
+        if (source.getDirectEntity() != attacker || !FinaleEffect.eligible(mainHand)) return true;
 
         if (LOGGER.isDebugEnabled()) {
             LOGGER.debug("[Finale] Triggered! 100000x damage");
@@ -827,16 +829,6 @@ public class ModEventHandlers {
     private static void applyFinalCountdown(LivingEntity attacker, LivingEntity defender) {
         if (getMainHandEnchantmentLevel(attacker, ModEnchantments.FINAL_COUNTDOWN) <= 0) return;
         TimedCombatEffects.startCountdown(defender);
-    }
-
-    // 39. 先拍下当前世界的同类名单，死亡回调可能增删实体。
-    static void eraseSpecies(LivingEntity defender) {
-        if (!(defender.level() instanceof ServerLevel level)) return;
-        var victims = new ArrayList<LivingEntity>();
-        for (var entity : level.getAllEntities()) {
-            if (entity instanceof LivingEntity living && living.getType() == defender.getType()) victims.add(living);
-        }
-        for (var victim : victims) if (victim.isAlive()) victim.kill();
     }
 
     // --- 41. 节奏: 攻击间隔与记录值相差 ±0.2 秒(4 tick)内则伤害 +50% ---

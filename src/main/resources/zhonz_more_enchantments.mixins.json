@@ -5,6 +5,7 @@
     "compatibilityLevel": "JAVA_21",
     "refmap": "zhonz_more_enchantments.refmap.json",
     "mixins": [
+        "FinaleEligibilityMixin",
         "MaceItemMixin",
         "ItemStackDurabilityMixin",
         "BlockBreakMixin",

@@ -81,5 +81,6 @@ public final class EnchantmentScenarios {
         mercy.clear();
         helper.assertTrue(a.getValue() == 30 && b.getValue() == 10, "restore original attributes");
         FirstPartScenarios.verify(helper);
+        SecondPartScenarios.verify(helper);
     }
 }

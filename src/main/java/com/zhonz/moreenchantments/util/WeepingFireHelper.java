@@ -92,21 +92,21 @@ public final class WeepingFireHelper {
         try {
             DamageSourceTypeAccessor accessor = (DamageSourceTypeAccessor) (Object) source;
             accessor.zhonz$setDamageType(holder);
-            // 冰霜箭与三叉戟保留投射物，后续冬痕判定使用发射时的武器。
-            if (!holder.is(FROST) || !(source.getDirectEntity() instanceof AbstractArrow)) {
+            // 有武器信息的投射物保留直接来源，换手后仍能判断发射时的附魔。
+            if (!(source.getDirectEntity() instanceof AbstractArrow arrow) || arrow.getWeaponItem() == null) {
                 accessor.zhonz$setDirectEntity(attacker);
             }
             accessor.zhonz$setCausingEntity(attacker);
             return source;
         } catch (Throwable t) {
-            return new DamageSource(holder, holder.is(FROST) ? source.getDirectEntity() : attacker, attacker);
+            return new DamageSource(holder, source.getDirectEntity() instanceof AbstractArrow ? source.getDirectEntity() : attacker, attacker);
         }
     }
 
     private record AttackerType(LivingEntity attacker, ResourceKey<DamageType> typeKey, float multiplier) {
     }
 
-    public static ItemStack snowWeapon(DamageSource source, LivingEntity attacker) {
+    public static ItemStack attackWeapon(DamageSource source, LivingEntity attacker) {
         if (source.getDirectEntity() instanceof AbstractArrow arrow) {
             ItemStack weapon = arrow.getWeaponItem();
             if (weapon != null && !weapon.isEmpty()) return weapon;
@@ -143,7 +143,7 @@ public final class WeepingFireHelper {
                 if (hasEnchant(shooter, EquipmentSlot.MAINHAND, ModEnchantments.WEEPING_CHILD)) {
                     return new AttackerType(shooter, WEEPING_FIRE, 1.0f);
                 }
-                if (ModEnchantments.getLevel(snowWeapon(source, shooter), ModEnchantments.SNOW_WOUND) > 0) {
+                if (ModEnchantments.getLevel(attackWeapon(source, shooter), ModEnchantments.SNOW_WOUND) > 0) {
                     return new AttackerType(shooter, FROST, 1.0f);
                 }
                 if (wearsUnyieldingFate(shooter)) {

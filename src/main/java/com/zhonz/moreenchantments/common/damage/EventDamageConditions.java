@@ -19,7 +19,7 @@ import java.util.Random;
  *
  * 语义(与事件层委托前一致):
  * <ul>
- *   <li>computeConditionalMultiplier — 事件条件型乘伤总乘积(liberator/titan/fools_mask/
+ *   <li>computeConditionalMultiplier — 事件条件型乘伤总乘积(liberator/fools_mask/
  *       lonely_noon/weeping_child/rhythm/snow_wound), 返回 1.0 = 无贡献。</li>
  *   <li>computeBonusPercent — 事件条件型加伤总百分比(charger/my_sea_domain/blood_weep/
  *       army_breaker/blood_path/halt/pale_midnight/ceaseless_hunt), 返回 0.0 = 无贡献。</li>
@@ -63,10 +63,6 @@ public final class EventDamageConditions {
             }
             data.putLong(ctx.keyLiberatorLastAttack, currentTick);
             product *= data.getDouble(value);
-        }
-        // 76. 泰坦(Titan): 对精英/BOSS 额外一次等额伤害 → ×2
-        if (ctx.levels.mainHand(attacker, EnchantIds.TITAN) > 0 && isEliteOrBoss(defender, ctx.eliteTag)) {
-            product *= 2.0D;
         }
         // 假面的愚者(Fools Mask, 头上): 随机乘伤 ×(1~3) 幸运 或 ×(0.01~1) 不幸(Q1 允许 <1)。
         // buff/debuff 副作用保留链上; 此处只按同一天平掷乘数。
@@ -176,7 +172,7 @@ public final class EventDamageConditions {
 
     /**
      * tick/事件兜底刷新用"乘伤聚合乘积"(无条件自身状态类乘伤附魔的总乘积)。
-     * 目前: bone_break(主手无条件 ×6)。事件条件型(泰坦等)不在此(见
+     * 目前: bone_break(主手无条件 ×6)。事件条件型(解放者等)不在此(见
      * computeConditionalMultiplier)。返回 1.0 = 无贡献。
      */
     public static double tickMultiplierProduct(EventDamageContext ctx, LivingEntity attacker) {
@@ -196,7 +192,7 @@ public final class EventDamageConditions {
     }
 
     /** 是否为精英/BOSS(泰坦判定): 龙/凋灵或带精英标记(键与 /tag 一致)。 */
-    private static boolean isEliteOrBoss(LivingEntity entity, String eliteTag) {
+    public static boolean isEliteOrBoss(LivingEntity entity, String eliteTag) {
         return entity instanceof EnderDragon || entity instanceof WitherBoss
                 || entity.getPersistentData().getBoolean(eliteTag)
                 // 兼容 /tag @s add zhonz_elite 指令标记

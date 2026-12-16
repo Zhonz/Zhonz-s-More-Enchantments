@@ -2,7 +2,7 @@
   "description": {
     "translate": "enchantment.zhonz_more_enchantments.hang"
   },
-  "supported_items": "#minecraft:enchantable/durability",
+  "supported_items": {"type": "neoforge:any"},
   "weight": 1,
   "max_level": 1,
   "min_cost": {

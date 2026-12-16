@@ -469,14 +469,15 @@ public final class RuleSuites {
                 }));
 
         // ---- 泰坦 ----
-        s.addWorld("titan_doubles_only_against_elite",
-                "泰坦: 仅对精英/BOSS 额外一次等额伤害(×2); 普通目标必须 ×1",
-                "普通→1.0, 带精英标签→2.0",
+        s.addWorld("titan_uses_separate_hit",
+                "泰坦独立结算第二次命中，首次倍率不变",
+                "普通和精英均为 1.0",
                 c -> inProbe(level, (w, attacker, target) -> {
                     LevelStubs titan = LevelStubs.of(EnchantIds.TITAN, 1);
                     c.eq("普通目标", mult(titan, attacker, target), 1.0D, 1.0E-6D);
                     target.addTag(K_ELITE);
-                    c.eq("精英(标签)", mult(titan, attacker, target), 2.0D, 1.0E-6D);
+                    c.that(EventDamageConditions.isEliteOrBoss(target, K_ELITE), "精英标签匹配");
+                    c.eq("精英(标签)", mult(titan, attacker, target), 1.0D, 1.0E-6D);
                     target.removeTag(K_ELITE);
                 }));
 

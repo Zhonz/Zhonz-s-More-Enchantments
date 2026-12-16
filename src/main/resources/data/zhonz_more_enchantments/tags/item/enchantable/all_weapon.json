@@ -1,10 +1,6 @@
 {
     "values": [
-        "#minecraft:enchantable/sword",
-        "#minecraft:enchantable/sharp_weapon",
-        "#minecraft:enchantable/mace",
-        "#minecraft:enchantable/bow",
-        "#minecraft:enchantable/crossbow",
-        "#minecraft:enchantable/trident"
+        "#zhonz_more_enchantments:enchantable/melee_weapon",
+        "#zhonz_more_enchantments:enchantable/ranged_weapon"
     ]
 }

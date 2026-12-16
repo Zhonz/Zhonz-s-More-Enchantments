@@ -14,7 +14,6 @@ final class DamageSettlement {
     private static final ResourceLocation INCOMING_BASE = id("incoming_tick_aggregate");
     private static final ResourceLocation ATTACK_MULT = id("event_mult_temp");
     private static final ResourceLocation ATTACK_BONUS = id("event_bonus_temp");
-    private static final ResourceLocation FLAT_SANCTION = id("event_flat_sanction");
     private static final ResourceLocation FLAT_GRACE = id("event_flat_grace");
     private static final ResourceLocation FLAT_FLEET = id("event_flat_fleet");
     private static final ResourceLocation INCOMING_MULT = id("incoming_event_mult");
@@ -37,9 +36,9 @@ final class DamageSettlement {
     }
 
     // 固定加伤按命中保存，避免溅射同步重入时读到或清掉外层的加成。
-    record FlatDamage(double sanction, double grace, double fleet) {
+    record FlatDamage(double grace, double fleet) {
         boolean isEmpty() {
-            return sanction == 0 && grace == 0 && fleet == 0;
+            return grace == 0 && fleet == 0;
         }
     }
 
@@ -49,7 +48,6 @@ final class DamageSettlement {
         var bonus = attacker.getAttribute(ZhonzAttributes.BONUS_DAMAGE);
         var fixed = flat.isEmpty() ? null : attacker.getAttribute(ZhonzAttributes.FLAT_DAMAGE);
         try {
-            UnifiedDamageEngine.setFlatDamage(fixed, FLAT_SANCTION, flat.sanction());
             UnifiedDamageEngine.setFlatDamage(fixed, FLAT_GRACE, flat.grace());
             UnifiedDamageEngine.setFlatDamage(fixed, FLAT_FLEET, flat.fleet());
             UnifiedDamageEngine.applyEventMultiplierTemporary(multiplier, ATTACK_MULT,
@@ -64,7 +62,6 @@ final class DamageSettlement {
             UnifiedDamageEngine.clearEventMultiplierTemporary(multiplier, ATTACK_MULT);
             UnifiedDamageEngine.clearEventBonusTemporary(bonus, ATTACK_BONUS);
             if (fixed != null) {
-                fixed.removeModifier(FLAT_SANCTION);
                 fixed.removeModifier(FLAT_GRACE);
                 fixed.removeModifier(FLAT_FLEET);
             }

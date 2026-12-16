@@ -107,7 +107,7 @@ final class FirstPartScenarios {
             trident.enchant(ModEnchantments.getHolder(ModEnchantments.SNOW_SORROW), 1);
             var projectile = new ThrownTrident(helper.getLevel(), player, trident);
             var source = victim.damageSources().trident(projectile, player);
-            helper.assertTrue(WeepingFireHelper.snowWeapon(source, player).is(Items.TRIDENT), "snow projectile weapon");
+            helper.assertTrue(WeepingFireHelper.attackWeapon(source, player).is(Items.TRIDENT), "snow projectile weapon");
             helper.assertTrue(WinterMark.apply(source, player, victim), "snow projectile combo");
             helper.assertTrue(WinterMark.factor(state, now + 199, source) == 1.5
                     && WinterMark.factor(state, now + 200, source) == 1, "winter mark expiry");

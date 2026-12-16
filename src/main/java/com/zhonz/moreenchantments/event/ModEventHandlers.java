@@ -27,6 +27,8 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.projectile.Projectile;
+import net.minecraft.world.entity.projectile.AbstractArrow;
+import net.minecraft.world.entity.projectile.ThrownTrident;
 import net.minecraft.world.item.component.CustomData;
 import net.minecraft.world.entity.ai.attributes.Attribute;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
@@ -85,7 +87,6 @@ public class ModEventHandlers {
     // 服务端伤害处理为单线程, 故用静态布尔标志即可(置位期间的重入直接放行)。
     private static boolean explosiveDawnSplashing = false;
     private static boolean areaStrikeSplashing = false;
-    private static boolean mourningBursting = false;
 
     // ===== Persistent Data Keys =====
     private static final String KEY_LIBERATOR_LAST_ATTACK = "zhonz_liberator_last_attack";
@@ -99,8 +100,6 @@ public class ModEventHandlers {
     private static final String KEY_FOREKNOWLEDGE_DODGE = "zhonz_foreknowledge_dodge_prob";
     private static final String KEY_FOREKNOWLEDGE_LAST_COMBAT = "zhonz_foreknowledge_last_combat";
     private static final String BLOOD_PATH_TAG = "zhonz_blood_path_kills"; // NBT CompoundTag on weapon, keys = mob type IDs, values = kill counts (int)
-    private static final String KEY_BONE_BREAK_SWITCH_TICK = "zhonz_bone_break_switch_tick"; // tick when flesh→bone switch happened
-
     // 40. 目不能追，耳未可即
     private static final String KEY_FLEET_LAST_ATTACK = "zhonz_fleet_last_attack";
     // 41. 节奏
@@ -120,7 +119,6 @@ public class ModEventHandlers {
     private static final String KEY_KEEN_LAST = "zhonz_keen_last_tick";
     private static final String KEY_SHATTER_STACKS = "zhonz_shatter_stacks";
     private static final String KEY_SHATTER_LAST = "zhonz_shatter_last_tick";
-    private static final String KEY_MOURNING_LAST = "zhonz_mourning_last_damage";
     private static final String KEY_CHAIN_UNTIL = "zhonz_heaven_chain_until";
     private static final String KEY_CHAIN_PREV_DURATION = "zhonz_heaven_chain_prev_duration";
     // 88. 天之锁: "上一次触发时刻" —— 文档要求按**触发间隔**判 10 秒, 不能用到期时刻(KEY_CHAIN_UNTIL)
@@ -163,6 +161,7 @@ public class ModEventHandlers {
                 });
         NeoForge.EVENT_BUS.register(ModEventHandlers.class);
         NeoForge.EVENT_BUS.addListener(MercyAverages::finish);
+        NeoForge.EVENT_BUS.addListener(RepeatDamage::finish);
         NeoForge.EVENT_BUS.register(ModTestCommands.class);
         // 永劫回归(#59)的重建侧: 启动时(世界加载前)清理待重置的旧地形
         NeoForge.EVENT_BUS.register(EternalReturnEvents.class);
@@ -224,14 +223,10 @@ public class ModEventHandlers {
         }
     }
 
-    private static boolean isMeleeWeapon(ItemStack stack) {
-        return stack.is(net.minecraft.tags.ItemTags.SWORDS) || stack.is(net.minecraft.tags.ItemTags.AXES)
-                || stack.is(Items.MACE);
-    }
-
-    private static boolean isRangedWeapon(ItemStack stack) {
-        return stack.is(Items.BOW) || stack.is(Items.CROSSBOW) || stack.is(Items.TRIDENT);
-    }
+    private static final net.minecraft.tags.TagKey<Item> MELEE = net.minecraft.tags.TagKey.create(
+            net.minecraft.core.registries.Registries.ITEM, rl("enchantable/melee_weapon"));
+    private static final net.minecraft.tags.TagKey<Item> RANGED = net.minecraft.tags.TagKey.create(
+            net.minecraft.core.registries.Registries.ITEM, rl("enchantable/ranged_weapon"));
 
     private static void tickCooldown(CompoundTag data, String key) {
         int cd = data.getInt(key);
@@ -249,13 +244,25 @@ public class ModEventHandlers {
         LivingEntity defender = event.getEntity();
         if (defender.level().isClientSide()) return;
 
-        if (event.isCanceled() || isCountdown(event.getSource())) return;
+        if (event.isCanceled()) return;
+        if (WeepingFireHelper.hasHangInInventory(defender)
+                && !event.getSource().is(net.minecraft.world.damagesource.DamageTypes.GENERIC_KILL)) {
+            event.setCanceled(true);
+            return;
+        }
+        if (event.getSource() instanceof RepeatDamage || isCountdown(event.getSource())) return;
 
         DamageSource source = event.getSource();
         Entity attackerEntity = source.getEntity();
         float rawDamage = event.getAmount();
 
         if (!(source instanceof SharedDamage) && attackerEntity instanceof LivingEntity attacker) {
+            if (source.getDirectEntity() == attacker && attacker.getMainHandItem().is(MELEE)
+                    && getMainHandEnchantmentLevel(attacker, ModEnchantments.ERASE_ME_ERASE_YOU) > 0) {
+                event.setCanceled(true);
+                eraseSpecies(defender);
+                return;
+            }
             // --- 1. 终结 Finale: melee weapon with attack-damage >= 7 deals 100000x damage ---
             if (!tryFinale(attacker, defender, source, rawDamage, event)) return;
         }
@@ -278,7 +285,7 @@ public class ModEventHandlers {
         if (finaleLevel <= 0) return true;
 
         ItemStack mainHand = attacker.getMainHandItem();
-        if (!isMeleeWeapon(mainHand)) return true;
+        if (!mainHand.is(MELEE)) return true;
         if (attacker.getAttributeValue(Attributes.ATTACK_DAMAGE) < 7.0) return true;
 
         if (LOGGER.isDebugEnabled()) {
@@ -305,7 +312,7 @@ public class ModEventHandlers {
     @SubscribeEvent(priority = net.neoforged.bus.api.EventPriority.LOW)
     public static void harvest(LivingDamageEvent.Pre event) {
         var target = event.getEntity();
-        if (event.getSource() instanceof SharedDamage) return;
+        if (event.getSource() instanceof SharedDamage || event.getSource() instanceof RepeatDamage) return;
         if (target.level().isClientSide() || !(event.getSource().getEntity() instanceof LivingEntity attacker)) return;
         int level = getMainHandEnchantmentLevel(attacker, ModEnchantments.HARVEST);
         if (DefenseRules.harvest(target.getHealth(), target.getMaxHealth(), event.getNewDamage(), level)) {
@@ -425,55 +432,46 @@ public class ModEventHandlers {
         Entity attackerEntity = source.getEntity();
         float amount = event.getNewDamage();
 
-        if (amount <= 0 || isCountdown(source)) return;
-        float shell = 0;
-        if (!(source instanceof SharedDamage) && attackerEntity instanceof LivingEntity attacker) {
-            shell = shellBonus(attacker, defender, event);
-            DamageSettlement.refreshAttack(EVENT_COND_CTX, attacker);
-            amount = applyAttackerEnchantments(attacker, defender, source, amount);
-            // 庄严哀悼: 以最终伤害记录"本次命中伤害"(击杀溅射基准)
-            if (attacker instanceof Player mourner) {
-                recordMourningDamage(mourner, amount);
-            }
-        }
-        if (!(source instanceof SharedDamage) && transferFishball(defender, source, amount + shell)) {
-            event.setNewDamage(0);
+        if (source.is(net.minecraft.world.damagesource.DamageTypes.GENERIC_KILL)) return;
+        boolean trueDamage = source.is(WeepingFireHelper.TRUE_DAMAGE);
+        if (trueDamage) event.getContainer().addModifier(Reduction.ABSORPTION, (container, reduction) -> 0);
+        if (source instanceof RepeatDamage repeat) {
+            event.setNewDamage(repeat.amount());
             return;
         }
-        DamageSettlement.refreshIncoming(defender, IncomingDamageRules.equipment(LEVELS, defender));
-        amount = DamageSettlement.incoming(defender, amount, IncomingDamageRules.onHit(LEVELS, defender, source));
-
-        amount += shell;
+        if (isCountdown(source)) return;
+        float extra = RepeatDamage.takeSanction(event);
+        if (amount <= 0 && extra <= 0) return;
+        long now = defender.level().getGameTime();
+        BoneBreakTimer.expire(defender.getMainHandItem(), now);
+        if (!(source instanceof SharedDamage) && attackerEntity instanceof LivingEntity attacker) {
+            BoneBreakTimer.expire(attacker.getMainHandItem(), now);
+            extra += shellBonus(attacker, defender, event);
+            DamageSettlement.refreshAttack(EVENT_COND_CTX, attacker);
+            amount = applyAttackerEnchantments(attacker, defender, source, amount);
+        }
+        if (!trueDamage) {
+            if (!(source instanceof SharedDamage) && transferFishball(defender, source, amount)) {
+                amount = 0;
+            } else {
+                DamageSettlement.refreshIncoming(defender, IncomingDamageRules.equipment(LEVELS, defender));
+                amount = DamageSettlement.incoming(defender, amount, IncomingDamageRules.onHit(LEVELS, defender, source));
+            }
+            if (extra > 0) {
+                // 同次命中中只有普通部分可消耗黄心。后续保命钳制也不能把真伤变回普通伤害。
+                float fixed = extra;
+                event.getContainer().addModifier(Reduction.ABSORPTION,
+                        (container, reduction) -> Math.min(reduction, Math.max(0, container.getNewDamage() - fixed)));
+            }
+        }
+        amount += extra;
         if (LOGGER.isDebugEnabled()) {
             LOGGER.debug("[DamageEvent] Final amount={} (original={})", amount, event.getOriginalDamage());
         }
         event.setNewDamage(amount);
 
         // --- 36. 舍吾皮肉 → 37. 断汝筋骨: switch enchantment after being hit ---
-        tryFleshToBoneBreak(defender);
-    }
-
-    private static void tryFleshToBoneBreak(LivingEntity defender) {
-        ItemStack weapon = defender.getMainHandItem();
-        if (weapon.isEmpty()) return;
-        Holder<Enchantment> fleshHolder = ModEnchantments.getHolder(ModEnchantments.FLESH_SACRIFICE);
-        if (weapon.getEnchantmentLevel(fleshHolder) <= 0) return;
-        Holder<Enchantment> boneHolder = ModEnchantments.getHolder(ModEnchantments.BONE_BREAK);
-
-        ItemEnchantments current = weapon.getOrDefault(DataComponents.ENCHANTMENTS, ItemEnchantments.EMPTY);
-        ItemEnchantments.Mutable mutable = new ItemEnchantments.Mutable(current);
-        mutable.set(fleshHolder, 0); // remove old
-        mutable.set(boneHolder, 1);  // add new
-        weapon.set(DataComponents.ENCHANTMENTS, mutable.toImmutable());
-
-        // Record the switch tick for the 3-second timer
-        if (defender instanceof Player player) {
-            player.getPersistentData().putLong(KEY_BONE_BREAK_SWITCH_TICK, player.tickCount);
-        }
-        if (LOGGER.isDebugEnabled()) {
-            LOGGER.debug("[FleshSacrifice] Switched to Bone Break on {}'s weapon at tick {}",
-                    defender.getName().getString(), defender.tickCount);
-        }
+        if (amount > 0) BoneBreakTimer.start(defender);
     }
 
     private static float applyAttackerEnchantments(LivingEntity attacker, LivingEntity defender,
@@ -486,18 +484,15 @@ public class ModEventHandlers {
         }
 
         // 每次命中独立计算固定加伤。下方范围攻击会同步触发新的伤害事件。
-        double sanction = sanctionDamage(attacker, defender);
         // 在溅射触发嵌套命中前保留给直接目标。
         double grace = consumeFleetingGrace(attacker);
         applyMySeaDomainMark(attacker, defender);
         applyAreaStrike(attacker, defender, source, mainHand, amount);
         applySelfDoubt(attacker, defender);
         applyBloodWeepCost(attacker);
-        applySuppression(attacker, defender);
         amount = applyExplosiveDawn(attacker, defender, source, mainHand, amount);
         applyFlippingCoin(attacker, defender);
         applyGrievousWound(attacker, defender);
-        applyEraseMe(attacker, defender, source);
         double fleet = getSlotEnchantmentLevel(attacker, ModEnchantments.FLEET_FOOTSTEPS, EquipmentSlot.FEET) > 0
                 ? getEntityData(attacker).getFloat(KEY_FLEET_LAST_ATTACK) * 0.10D : 0;
         applyRhythm(attacker);
@@ -516,12 +511,17 @@ public class ModEventHandlers {
         }
         boolean snowCombo = WinterMark.apply(source, attacker, defender);
         return DamageSettlement.attack(EVENT_COND_CTX, attacker, defender, amount, snowCombo,
-                new DamageSettlement.FlatDamage(sanction, grace, fleet));
+                new DamageSettlement.FlatDamage(grace, fleet));
     }
 
-    private static double sanctionDamage(LivingEntity attacker, LivingEntity defender) {
-        int level = getMainHandEnchantmentLevel(attacker, ModEnchantments.SANCTION);
-        return level > 0 ? defender.getMaxHealth() * (0.01F * level) : 0.0D;
+    @SubscribeEvent(priority = net.neoforged.bus.api.EventPriority.LOWEST)
+    public static void queueSanction(LivingIncomingDamageEvent event) {
+        if (event.isCanceled() || event.getSource() instanceof SharedDamage
+                || event.getSource() instanceof RepeatDamage || event.getAmount() <= 0
+                || !(event.getEntity().level() instanceof ServerLevel level)
+                || !(event.getSource().getEntity() instanceof LivingEntity attacker)) return;
+        int rank = ModEnchantments.getLevel(WeepingFireHelper.attackWeapon(event.getSource(), attacker), ModEnchantments.SANCTION);
+        if (rank > 0) RepeatDamage.reserveSanction(level, event, attacker, rank);
     }
 
     /** 11. 我的海疆攻击加成(+60%)已迁入 bonus_damage 事件临时通道; 此函数仅保留标记副作用。 */
@@ -535,7 +535,7 @@ public class ModEventHandlers {
                                         ItemStack mainHand, float amount) {
         if (areaStrikeSplashing) return; // 重入: 溅射伤害不再触发本附魔
         int areaStrikeLevel = getMainHandEnchantmentLevel(attacker, ModEnchantments.AREA_STRIKE);
-        if (areaStrikeLevel <= 0 || !isRangedWeapon(mainHand)) return;
+        if (areaStrikeLevel <= 0 || !mainHand.is(RANGED)) return;
         // 已附魔事件判定: 必须是远程投射物的落点(手持远程武器做近战不触发), 与描述"攻击落点"一致
         if (!(source.getDirectEntity() instanceof Projectile)) return;
 
@@ -598,16 +598,15 @@ public class ModEventHandlers {
         return Math.max(0, reduced) * percent / 100;
     }
 
-    private static void applySuppression(LivingEntity attacker, LivingEntity defender) {
-        if (getMainHandEnchantmentLevel(attacker, ModEnchantments.SUPPRESSION) <= 0) return;
-        // 文档 #22(ENCHANTMENTS.md L133): "被攻击目标**无法移动 6 秒**;使用后武器损毁"。
-        //  - 时长: 120 tick = 6 秒 ✓
-        //  - "无法移动": 原实现是 amplifier 5(Slowness VI = -90%), 只是"几乎不能动", 与文档不符。
-        //    改为 amplifier 255 —— 原版把放大等级钳在 [0,255], 移速属性由此被压到下限 0,
-        //    即真正意义上的无法移动(MobEffectInstance 的 amplifier 走 VarInt 同步, 不会字节溢出)。
+    private static void applySuppression(LivingEntity attacker, LivingEntity defender, DamageSource source) {
+        var direct = source.getDirectEntity();
+        if (direct != attacker && !(direct instanceof ThrownTrident)) return;
+        ItemStack weapon = direct instanceof ThrownTrident thrown ? thrown.getWeaponItem() : attacker.getMainHandItem();
+        if (weapon == null || !weapon.is(Items.TRIDENT)
+                || ModEnchantments.getLevel(weapon, ModEnchantments.SUPPRESSION) <= 0) return;
         defender.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 120, 255));
-        // 文档同句: "使用后武器损毁" → 清空主手(与文档一致, 保留)
-        attacker.getMainHandItem().setCount(0);
+        if (direct instanceof ThrownTrident thrown) thrown.discard();
+        else weapon.shrink(1);
     }
 
     private static float applyExplosiveDawn(LivingEntity attacker, LivingEntity defender, DamageSource source,
@@ -760,11 +759,13 @@ public class ModEventHandlers {
     public static void afterDamage(LivingDamageEvent.Post event) {
         LivingEntity defender = event.getEntity();
         if (defender.level().isClientSide() || event.getNewDamage() <= 0) return;
-        if (!(event.getSource() instanceof SharedDamage)
+        if (!(event.getSource() instanceof SharedDamage)) RepeatDamage.record(event, KEY_TITAN_ELITE);
+        if (!(event.getSource() instanceof SharedDamage) && !(event.getSource() instanceof RepeatDamage)
                 && event.getSource().getEntity() instanceof LivingEntity attacker) {
             if (getSlotEnchantmentLevel(attacker, ModEnchantments.FLEET_FOOTSTEPS, EquipmentSlot.FEET) > 0) {
                 getEntityData(attacker).putFloat(KEY_FLEET_LAST_ATTACK, event.getNewDamage());
             }
+            applySuppression(attacker, defender, event.getSource());
             if (defender.isAlive()) applyFinalCountdown(attacker, defender);
         }
         if (!defender.isAlive()) return;
@@ -828,28 +829,14 @@ public class ModEventHandlers {
         TimedCombatEffects.startCountdown(defender);
     }
 
-    // --- 39. 将我抹去，将你也抹去: 直接杀死目标及其同类(无法正常获取) ---
-    private static void applyEraseMe(LivingEntity attacker, LivingEntity defender, DamageSource source) {
-        if (getMainHandEnchantmentLevel(attacker, ModEnchantments.ERASE_ME_ERASE_YOU) <= 0) return;
-        EntityType<?> type = defender.getType();
-        if (LOGGER.isDebugEnabled()) {
-            LOGGER.debug("[EraseMe] target={} type={} pos={}", defender.getName().getString(), type, defender.blockPosition());
+    // 39. 先拍下当前世界的同类名单，死亡回调可能增删实体。
+    static void eraseSpecies(LivingEntity defender) {
+        if (!(defender.level() instanceof ServerLevel level)) return;
+        var victims = new ArrayList<LivingEntity>();
+        for (var entity : level.getAllEntities()) {
+            if (entity instanceof LivingEntity living && living.getType() == defender.getType()) victims.add(living);
         }
-        defender.kill();
-        var box = defender.getBoundingBox().inflate(10.0);
-        var entities = defender.level().getEntitiesOfClass(LivingEntity.class, box);
-        if (LOGGER.isDebugEnabled()) {
-            LOGGER.debug("[EraseMe] found {} living entities in range, searching for type {}", entities.size(), type);
-        }
-        for (LivingEntity nearby : entities) {
-            boolean match = nearby != defender && nearby.isAlive() && nearby.getType() == type;
-            if (LOGGER.isDebugEnabled()) {
-                LOGGER.debug("[EraseMe]   entity={} type={} alive={} match={}", nearby.getName().getString(), nearby.getType(), nearby.isAlive(), match);
-            }
-            if (match) {
-                nearby.kill();
-            }
-        }
+        for (var victim : victims) if (victim.isAlive()) victim.kill();
     }
 
     // --- 41. 节奏: 攻击间隔与记录值相差 ±0.2 秒(4 tick)内则伤害 +50% ---
@@ -1185,9 +1172,6 @@ public class ModEventHandlers {
         if (entity.level().isClientSide()) return;
 
         recordBloodPathKill(event.getSource(), entity);
-        // --- 83. 庄严哀悼: 击杀溅射(仅当死于远程且最后记录过命中伤害) ---
-        trySolemnMourningBurst(event);
-
         if (trySmartTotem(entity, event)) {
             return;
         }
@@ -1197,27 +1181,9 @@ public class ModEventHandlers {
         tryDivineProtection(entity, event);
     }
 
-    /** 83. 庄严哀悼: 若目标死于带该附魔的远程武器且最近有命中记录, 对 3 格内敌人造成一次等额伤害。 */
-    private static void trySolemnMourningBurst(LivingDeathEvent event) {
-        if (mourningBursting) return; // 重入: 击杀溅射不再连锁触发
-        DamageSource source = event.getSource();
-        Entity src = source.getEntity();
-        if (!(src instanceof LivingEntity attacker)) return;
-        if (getMainHandEnchantmentLevel(attacker, ModEnchantments.SOLEMN_MOURNING) <= 0) return;
-        float last = getEntityData(attacker).getFloat(KEY_MOURNING_LAST);
-        if (last <= 0) return;
-        LivingEntity victim = event.getEntity();
-        mourningBursting = true;
-        try {
-            for (LivingEntity target : victim.level().getEntitiesOfClass(LivingEntity.class,
-                    victim.getBoundingBox().inflate(3.0))) {
-                if (target == attacker || target == victim) continue;
-                target.hurt(victim.level().damageSources().indirectMagic(source.getDirectEntity(), attacker), last);
-            }
-        } finally {
-            mourningBursting = false;
-        }
-        getEntityData(attacker).remove(KEY_MOURNING_LAST);
+    @SubscribeEvent(priority = net.neoforged.bus.api.EventPriority.LOWEST)
+    public static void onMourningDeath(LivingDeathEvent event) {
+        if (!event.isCanceled() && !event.getEntity().level().isClientSide()) RepeatDamage.burst(event);
     }
 
     /** 81. 铸就全一城盾: 盾挡后控制攻击来源并回复。 */
@@ -1481,7 +1447,12 @@ public class ModEventHandlers {
     public static void onLivingTick(net.neoforged.neoforge.event.tick.EntityTickEvent.Post event) {
         if (event.getEntity() instanceof LivingEntity target && !(target instanceof Player)
                 && !target.level().isClientSide()) {
+            long now = target.level().getGameTime();
+            BoneBreakTimer.expire(target.getMainHandItem(), now);
+            BoneBreakTimer.expire(target.getOffhandItem(), now);
             TimedCombatEffects.tick(target);
+        } else if (event.getEntity() instanceof net.minecraft.world.entity.item.ItemEntity item && !item.level().isClientSide()) {
+            BoneBreakTimer.expire(item.getItem(), item.level().getGameTime());
         }
     }
 
@@ -1489,18 +1460,12 @@ public class ModEventHandlers {
     // 83. 庄严哀悼: 远程投射物拖出白色与黑色粒子
     // ===================================================================
 
-    /**
-     * 83. 庄严哀悼: 带该附魔的远程武器射出的箭/三叉戟等投射物, 飞行途中拖出白色与黑色粒子。
-     * 判定口径与其余远程附魔一致: 投射物的发射者主手仍持该附魔。
-     */
     @SubscribeEvent
     public static void onProjectileTick(net.neoforged.neoforge.event.tick.EntityTickEvent.Post event) {
-        Entity entity = event.getEntity();
-        if (!(entity instanceof Projectile projectile)) return;
-        if (projectile.level().isClientSide()) return;
-        if (!(projectile.getOwner() instanceof LivingEntity shooter)) return;
-        if (getMainHandEnchantmentLevel(shooter, ModEnchantments.SOLEMN_MOURNING) <= 0) return;
-        if (!(projectile.level() instanceof ServerLevel serverLevel)) return;
+        if (!(event.getEntity() instanceof AbstractArrow projectile)
+                || !(projectile.level() instanceof ServerLevel serverLevel)
+                || projectile.getDeltaMovement().lengthSqr() < 1.0e-6
+                || !RepeatDamage.hasMourning(projectile)) return;
 
         double px = projectile.getX();
         double py = projectile.getY() + projectile.getBbHeight() * 0.5;
@@ -1519,6 +1484,7 @@ public class ModEventHandlers {
         Player player = event.getEntity();
         if (player.level().isClientSide()) return;
 
+        BoneBreakTimer.tick(player);
         TimedCombatEffects.tick(player);
         runPlayerTick(player, true);
     }
@@ -1573,7 +1539,6 @@ public class ModEventHandlers {
             tickHalo(player);
         }
         EquipmentAttributeEffects.tickGoldWineCup(player);
-        if (live) tickBoneBreakRevert(player, data);
         tickKeenWill(player, data, false);
         tickSharpen(player);
         tickHyperthymesia(player);
@@ -1691,7 +1656,6 @@ public class ModEventHandlers {
             return;
         }
 
-        player.addEffect(new MobEffectInstance(MobEffects.DAMAGE_RESISTANCE, 40, 4, false, false));
         // mayfly is marked @Deprecated in 1.21.1 but is still the only field that gates player flight.
         if (!player.getAbilities().mayfly) {
             data.putBoolean(HANG_GRANTED_FLIGHT, true);
@@ -1702,8 +1666,8 @@ public class ModEventHandlers {
         player.addEffect(new MobEffectInstance(MobEffects.DAMAGE_BOOST, 40, 254, false, false));
 
         if (tickCount % 20 == 0) {
-            for (Monster hostile : player.level().getEntitiesOfClass(Monster.class,
-                    player.getBoundingBox().inflate(35.0))) {
+            for (LivingEntity hostile : player.level().getEntitiesOfClass(LivingEntity.class,
+                    player.getBoundingBox().inflate(35.0), e -> e instanceof net.minecraft.world.entity.monster.Enemy)) {
                 // 缺陷修复: 原来只 setHealth(0) —— 不走 hurt()/die(), 于是
                 // 不触发 LivingDeathEvent、不掉落战利品, 而且 isAlive() 变 false 后
                 // LivingEntity.tick 会提前返回 → 留下永远不死不掉的"幽灵实体"。
@@ -1754,35 +1718,6 @@ public class ModEventHandlers {
         // 低闪避率时持续反胃模糊视野: 每 10 tick 施加,持续 60 tick,保证无断档且 HUD 可见
         if (prob < 0.20f && tickCount % 10 == 0) {
             player.addEffect(new MobEffectInstance(MobEffects.CONFUSION, 60, 0, false, true));
-        }
-    }
-
-    // --- 37→36. 断汝筋骨 → 舍吾皮肉: revert after 3 seconds (60 ticks) ---
-    private static void tickBoneBreakRevert(Player player, CompoundTag data) {
-        ItemStack weapon = player.getMainHandItem();
-        if (weapon.isEmpty()) return;
-        if (weapon.getEnchantmentLevel(ModEnchantments.getHolder(ModEnchantments.BONE_BREAK)) <= 0) return;
-
-        long switchTick = data.getLong(KEY_BONE_BREAK_SWITCH_TICK);
-        if (switchTick == 0) return; // no switch recorded yet
-        // 3 seconds = 60 ticks
-        if (player.tickCount - switchTick < 60) return;
-
-        // Switch bone_break → flesh_sacrifice
-        Holder<Enchantment> fleshHolder = ModEnchantments.getHolder(ModEnchantments.FLESH_SACRIFICE);
-        Holder<Enchantment> boneHolder = ModEnchantments.getHolder(ModEnchantments.BONE_BREAK);
-        if (fleshHolder == null || boneHolder == null) return;
-
-        ItemEnchantments current = weapon.getOrDefault(DataComponents.ENCHANTMENTS, ItemEnchantments.EMPTY);
-        ItemEnchantments.Mutable mutable = new ItemEnchantments.Mutable(current);
-        mutable.set(boneHolder, 0); // remove old
-        mutable.set(fleshHolder, 1); // add new
-        weapon.set(DataComponents.ENCHANTMENTS, mutable.toImmutable());
-        data.remove(KEY_BONE_BREAK_SWITCH_TICK);
-
-        if (LOGGER.isDebugEnabled()) {
-            LOGGER.debug("[BoneBreak] Reverted to Flesh Sacrifice on {}'s weapon at tick {}",
-                    player.getName().getString(), player.tickCount);
         }
     }
 
@@ -1992,14 +1927,10 @@ public class ModEventHandlers {
 
     // --- 83. 庄严哀悼: 远程命中黑白粒子; 蓄力 +50%; 命中击杀对半径3格造成一次等额伤害 ---
     private static void tickSolemnMourning(Player player) {
-        int lv = getMainHandEnchantmentLevel(player, ModEnchantments.SOLEMN_MOURNING);
+        int lv = ModEnchantments.getLevel(player.isUsingItem() ? player.getUseItem() : player.getMainHandItem(),
+                ModEnchantments.SOLEMN_MOURNING);
         double draw = lv > 0 ? 0.5 : 0;
         setTransient(player, ALObjects.Attributes.DRAW_SPEED, SOLEMN_DRAW, draw, AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL);
-    }
-
-    private static void recordMourningDamage(LivingEntity attacker, float amount) {
-        if (getMainHandEnchantmentLevel(attacker, ModEnchantments.SOLEMN_MOURNING) <= 0) return;
-        getEntityData(attacker).putFloat(KEY_MOURNING_LAST, amount);
     }
 
     // --- 84. 粉碎: 每次攻击获得 4% 保护撕裂(PROT_PIERCE), 5秒可叠加刷新 ---

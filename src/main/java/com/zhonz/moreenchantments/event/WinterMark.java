@@ -17,7 +17,7 @@ final class WinterMark {
     private WinterMark() {}
 
     static boolean apply(DamageSource source, LivingEntity attacker, LivingEntity defender) {
-        var weapon = WeepingFireHelper.snowWeapon(source, attacker);
+        var weapon = WeepingFireHelper.attackWeapon(source, attacker);
         if (ModEnchantments.getLevel(weapon, ModEnchantments.SNOW_SORROW) <= 0) return false;
         var level = defender.level();
         EntityDataStorage.getEntityData(defender).putLong(UNTIL, level.getGameTime() + 200);
@@ -37,7 +37,7 @@ final class WinterMark {
         if (until <= 0 || now >= until) return 1.0D;
         boolean freezing = source.is(WeepingFireHelper.FROST) || source.is(DamageTypeTags.IS_FREEZING)
                 || (source.getEntity() instanceof LivingEntity attacker
-                    && ModEnchantments.getLevel(WeepingFireHelper.snowWeapon(source, attacker), ModEnchantments.SNOW_WOUND) > 0);
+                    && ModEnchantments.getLevel(WeepingFireHelper.attackWeapon(source, attacker), ModEnchantments.SNOW_WOUND) > 0);
         return freezing ? 1.5D : 1.0D;
     }
 }

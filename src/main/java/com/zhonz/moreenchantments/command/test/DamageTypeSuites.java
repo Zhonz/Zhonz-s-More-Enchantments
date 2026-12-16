@@ -1,6 +1,8 @@
 package com.zhonz.moreenchantments.command.test;
 
 import com.zhonz.moreenchantments.common.CommonConstants;
+import com.zhonz.moreenchantments.common.damage.ModDamageTypes;
+import dev.shadowsoffire.apothic_attributes.api.ALObjects;
 import com.zhonz.moreenchantments.enchantment.ModEnchantments;
 import net.minecraft.core.Holder;
 import net.minecraft.core.Registry;
@@ -60,14 +62,39 @@ public final class DamageTypeSuites {
         // 第一层: 注册与定义
         // ==================================================================
 
-        suite.addWorld("all_three_types_registered",
-                "三个自定义伤害类型必须都能在运行时注册表解析出 Holder(缺失则 getHolderOrThrow 直接抛异常, 附魔静默失效)",
+        suite.addWorld("conversion_types_registered",
+                "三个转换伤害类型必须都能在运行时注册表解析出 Holder(缺失则 getHolderOrThrow 直接抛异常, 附魔静默失效)",
                 "weeping_fire / frost / true_damage 全部 present",
                 c -> {
                     Registry<DamageType> registry = registry(level);
                     for (String id : List.of(WEEPING_FIRE, FROST, TRUE_DAMAGE)) {
                         c.that(registry.getHolder(key(id)).isPresent(), "注册表含 " + id);
                     }
+                });
+
+        suite.addWorld("fixed_damage_tags",
+                "独立补伤共用真伤穿透规则，保留保命，不再次暴击或触发攻击",
+                "四种固定伤害均有独立来源，普通真伤仍能触发攻击",
+                c -> {
+                    var registry = registry(level);
+                    for (var key : List.of(ModDamageTypes.SANCTION, ModDamageTypes.TITAN,
+                            ModDamageTypes.SOLEMN_MOURNING, ModDamageTypes.FINAL_COUNTDOWN)) {
+                        var source = new DamageSource(registry.getHolderOrThrow(key));
+                        c.eq("独立死亡消息", source.type().msgId(), CommonConstants.MODID + "." + key.location().getPath());
+                        c.eq("固定伤害不受难度缩放", source.type().scaling(), DamageScaling.NEVER);
+                        for (var tag : List.of(ModDamageTypes.IS_TRUE_DAMAGE, ModDamageTypes.FIXED_DAMAGE,
+                                ModDamageTypes.SECONDARY, ALObjects.Tags.CANNOT_CRITICALLY_STRIKE,
+                                ALObjects.Tags.IS_NON_PHYSICAL, DamageTypeTags.BYPASSES_ARMOR,
+                                DamageTypeTags.BYPASSES_ENCHANTMENTS, DamageTypeTags.BYPASSES_EFFECTS,
+                                DamageTypeTags.BYPASSES_RESISTANCE, DamageTypeTags.BYPASSES_COOLDOWN,
+                                DamageTypeTags.BYPASSES_SHIELD)) {
+                            c.that(source.is(tag), key.location() + " ∈ " + tag.location());
+                        }
+                        c.that(!source.is(DamageTypeTags.BYPASSES_INVULNERABILITY), "保留免死 " + key.location());
+                    }
+                    var direct = source(registry, TRUE_DAMAGE);
+                    c.that(direct.is(ModDamageTypes.IS_TRUE_DAMAGE) && !direct.is(ModDamageTypes.SECONDARY)
+                            && !direct.is(ALObjects.Tags.CANNOT_CRITICALLY_STRIKE), "直接真伤仍属于主攻击");
                 });
 
         suite.addWorld("definition_matches_intent",

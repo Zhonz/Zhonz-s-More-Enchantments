@@ -625,6 +625,23 @@
 
 > 依赖:`dev.shadowsoffire:ApothicAttributes:1.21.1-2.10.1`(必需,见 `build.gradle` 与 `neoforge.mods.toml`)
 > 属性 API 入口:`dev.shadowsoffire.apothic_attributes.api.ALObjects$Attributes`
+
+### 主工程的伤害类型与联动
+
+| 伤害类型 | 使用位置 | 结算规则 |
+| --- | --- | --- |
+| `weeping_fire`、`frost` | 哭泣之子、雪的伤 | 保留原本的护甲计算，分别使用原版火焰、冰冻标签 |
+| `true_damage` | 挂、唯有命运 | 主攻击保留攻击侧加成和暴击 |
+| `sanction` | 制裁在原攻击未进入伤害结算时补发 | 正常命中时与普通伤害合并，只有普通部分消耗黄心 |
+| `titan`、`solemn_mourning` | 泰坦追击、庄严哀悼溅射 | 复用实际伤害值，避免再次计算攻防倍率 |
+| `final_countdown` | 终点倒计时 | 用专属类型识别到期伤害，其他无攻击者的真伤不再被视为倒计时 |
+
+四种独立补伤通过 `fixed_damage` 加入 `is_true_damage`，共用真伤的穿透规则并保留免死。每次补伤单独保存并恢复原攻击的受击冷却和上次伤害值。补伤加入神化属性的 `cannot_critically_strike`，避免再次暴击。
+
+`secondary` 标签收录上述补伤、神化属性的当前生命值、火焰、冰冷、流血和引爆伤害，以及装有神化本体时的处决和精神伤害。它们保留原来的伤害归属，跳过本模组的武器转换和攻击触发。火焰与冰冷追加伤害通过本模组的 `is_fire`、`is_frost` 参与对应易伤，不修改神化的原版火焰免疫和冻结判定。
+
+参考 [Apothic Attributes 2.10.1 的追加伤害处理](https://github.com/Shadows-of-Fire/Apothic-Attributes/blob/686361b2c7b0e76bf4158890bb8a2e42ef805622/src/main/java/dev/shadowsoffire/apothic_attributes/impl/AttributeEvents.java#L143-L191) 和 [Apotheosis 1.21.1 的伤害标签](https://github.com/Shadows-of-Fire/Apotheosis/tree/84e27e7031c7e2ab2f2e8328daf491c88203fcbc/src/main/resources/data/minecraft/tags/damage_type)。
+
 > 接入收益:用现成的属性系统替代自定义 Mixin/事件逻辑,数值可配置、可被其他 mod 兼容。
 
 ### 7.1 直接接入(推荐用属性实现)

@@ -1,5 +1,6 @@
 package com.zhonz.moreenchantments.enchantment.effect;
 
+import com.zhonz.moreenchantments.common.damage.ModDamageTypes;
 import com.zhonz.moreenchantments.enchantment.ModEnchantments;
 import com.zhonz.moreenchantments.event.RepeatDamage;
 import com.zhonz.moreenchantments.util.WeepingFireHelper;
@@ -29,7 +30,7 @@ public final class TitanEffect {
     public static void record(LivingDamageEvent.Post event, boolean mourning) {
         var target = event.getEntity();
         var source = event.getSource();
-        if (!target.isAlive() || source instanceof RepeatDamage || !(target.level() instanceof ServerLevel level)
+        if (!target.isAlive() || !(target.level() instanceof ServerLevel level)
                 || !(source.getEntity() instanceof LivingEntity attacker)
                 || !isEliteOrBoss(target, KEY_TITAN_ELITE)) return;
         var weapon = WeepingFireHelper.attackWeapon(source, attacker);
@@ -40,6 +41,6 @@ public final class TitanEffect {
 
     public static void flush(ServerLevel level) {
         var hits = pending.remove(level);
-        if (hits != null) for (var hit : hits) RepeatDamage.apply(level, hit);
+        if (hits != null) for (var hit : hits) RepeatDamage.apply(level, ModDamageTypes.TITAN, hit);
     }
 }

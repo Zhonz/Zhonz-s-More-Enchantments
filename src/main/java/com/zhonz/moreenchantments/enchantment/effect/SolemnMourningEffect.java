@@ -1,5 +1,6 @@
 package com.zhonz.moreenchantments.enchantment.effect;
 
+import com.zhonz.moreenchantments.common.damage.ModDamageTypes;
 import com.zhonz.moreenchantments.enchantment.ModEnchantments;
 import com.zhonz.moreenchantments.event.RepeatDamage;
 import dev.shadowsoffire.apothic_attributes.api.ALObjects;
@@ -72,7 +73,8 @@ public final class SolemnMourningEffect {
             if (other == victim || other == attacker || other.distanceToSqr(victim) > 9
                     || !attacker.canAttack(other) || attacker.isAlliedTo(other)) continue;
             if (other instanceof Enemy || other instanceof Player || other instanceof Mob mob && mob.getTarget() == attacker) {
-                RepeatDamage.apply((ServerLevel) victim.level(), new RepeatDamage.Hit(attacker, other, fatal.amount, false));
+                RepeatDamage.apply((ServerLevel) victim.level(), ModDamageTypes.SOLEMN_MOURNING,
+                        new RepeatDamage.Hit(attacker, other, fatal.amount, false));
             }
         }
     }

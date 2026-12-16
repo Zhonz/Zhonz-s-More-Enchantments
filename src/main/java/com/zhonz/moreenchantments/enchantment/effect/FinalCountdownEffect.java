@@ -2,10 +2,10 @@ package com.zhonz.moreenchantments.enchantment.effect;
 
 import com.zhonz.moreenchantments.common.storage.EntityDataStorage;
 import com.zhonz.moreenchantments.enchantment.ModEnchantments;
-import com.zhonz.moreenchantments.util.WeepingFireHelper;
-import net.minecraft.core.registries.Registries;
+import com.zhonz.moreenchantments.common.damage.ModDamageTypes;
+import com.zhonz.moreenchantments.event.RepeatDamage;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.nbt.CompoundTag;
-import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.LivingEntity;
 
 import static com.zhonz.moreenchantments.enchantment.EquipmentEnchantments.getMainHandEnchantmentLevel;
@@ -15,10 +15,6 @@ public final class FinalCountdownEffect {
     private static final String DAMAGE = "zhonz_final_countdown_damage";
 
     private FinalCountdownEffect() {}
-
-    public static boolean isCountdown(DamageSource source) {
-        return source.getEntity() == null && source.is(WeepingFireHelper.TRUE_DAMAGE);
-    }
 
     public static void applyFinalCountdown(LivingEntity attacker, LivingEntity defender) {
         if (getMainHandEnchantmentLevel(attacker, ModEnchantments.FINAL_COUNTDOWN) <= 0) return;
@@ -45,15 +41,9 @@ public final class FinalCountdownEffect {
             // hurt 会同步再次派发伤害事件，必须先结束本次倒计时。
             data.remove(COUNTDOWN);
             data.remove(DAMAGE);
-            if (recorded <= 0 || !target.isAlive()) return;
-            var type = target.level().registryAccess().registryOrThrow(Registries.DAMAGE_TYPE)
-                    .getHolderOrThrow(WeepingFireHelper.TRUE_DAMAGE);
-            int cooldown = target.invulnerableTime;
-            try {
-                target.invulnerableTime = 0;
-                target.hurt(new DamageSource(type), recorded * 0.1f);
-            } finally {
-                target.invulnerableTime = cooldown;
+            if (target.level() instanceof ServerLevel level) {
+                RepeatDamage.apply(level, ModDamageTypes.FINAL_COUNTDOWN,
+                        new RepeatDamage.Hit(null, target, recorded * 0.1f, false));
             }
         }
     }

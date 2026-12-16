@@ -84,7 +84,7 @@ import com.zhonz.moreenchantments.enchantment.effect.TitanEffect;
 import com.zhonz.moreenchantments.enchantment.effect.UnyieldingFateEffect;
 import com.zhonz.moreenchantments.enchantment.effect.ViolentPulseEffect;
 import com.zhonz.moreenchantments.enchantment.effect.WeepingChildEffect;
-import com.zhonz.moreenchantments.util.WeepingFireHelper;
+import com.zhonz.moreenchantments.common.damage.ModDamageTypes;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.damagesource.DamageSource;
@@ -151,6 +151,11 @@ public final class ModEventHandlers {
         ModTestCommands.register(event.getDispatcher());
     }
 
+    // 追加伤害保留伤害来源，仍可触发受击和保命，但不能凭攻击者的主手再发动一轮附魔。
+    private static boolean isWeaponHit(DamageSource source) {
+        return !(source instanceof FishballEffect.SharedDamage) && !source.is(ModDamageTypes.SECONDARY);
+    }
+
     @SubscribeEvent
     public static void onLivingHurt(LivingIncomingDamageEvent event) {
         LivingEntity defender = event.getEntity();
@@ -161,12 +166,12 @@ public final class ModEventHandlers {
             event.setCanceled(true);
             return;
         }
-        if (event.getSource() instanceof RepeatDamage || FinalCountdownEffect.isCountdown(event.getSource())) return;
+        if (event.getSource().is(ModDamageTypes.FIXED_DAMAGE)) return;
 
         DamageSource source = event.getSource();
         Entity attackerEntity = source.getEntity();
 
-        if (!(source instanceof FishballEffect.SharedDamage) && attackerEntity instanceof LivingEntity attacker) {
+        if (isWeaponHit(source) && attackerEntity instanceof LivingEntity attacker) {
             if (EraseMeEraseYouEffect.active(attacker, source)) {
                 event.setCanceled(true);
                 EraseMeEraseYouEffect.erase(defender);
@@ -190,7 +195,7 @@ public final class ModEventHandlers {
 
     @SubscribeEvent(priority = net.neoforged.bus.api.EventPriority.LOW)
     public static void harvest(LivingDamageEvent.Pre event) {
-        HarvestEffect.harvest(event);
+        if (isWeaponHit(event.getSource())) HarvestEffect.harvest(event);
     }
 
     @SubscribeEvent(priority = net.neoforged.bus.api.EventPriority.LOWEST)
@@ -208,16 +213,16 @@ public final class ModEventHandlers {
         float amount = event.getNewDamage();
 
         if (source.is(net.minecraft.world.damagesource.DamageTypes.GENERIC_KILL)) return;
-        boolean trueDamage = source.is(WeepingFireHelper.TRUE_DAMAGE);
+        boolean trueDamage = source.is(ModDamageTypes.IS_TRUE_DAMAGE);
         if (trueDamage) event.getContainer().addModifier(Reduction.ABSORPTION, (container, reduction) -> 0);
         if (source instanceof RepeatDamage repeat) {
             event.setNewDamage(repeat.amount());
             return;
         }
-        if (FinalCountdownEffect.isCountdown(source)) return;
+        if (source.is(ModDamageTypes.FIXED_DAMAGE)) return;
         float extra = SanctionEffect.takeSanction(event);
         if (amount <= 0) {
-            if (!(source instanceof FishballEffect.SharedDamage) && attackerEntity instanceof LivingEntity attacker) {
+            if (isWeaponHit(source) && attackerEntity instanceof LivingEntity attacker) {
                 extra += ShellStripEffect.shellBonus(attacker, defender, event);
             }
             if (extra > 0) {
@@ -228,7 +233,7 @@ public final class ModEventHandlers {
         }
         long now = defender.level().getGameTime();
         BoneBreakEffect.expire(defender.getMainHandItem(), now);
-        if (!(source instanceof FishballEffect.SharedDamage) && attackerEntity instanceof LivingEntity attacker) {
+        if (isWeaponHit(source) && attackerEntity instanceof LivingEntity attacker) {
             BoneBreakEffect.expire(attacker.getMainHandItem(), now);
             extra += ShellStripEffect.shellBonus(attacker, defender, event);
             DamageSettlement.refreshAttack(EVENT_COND_CTX, attacker);
@@ -295,19 +300,19 @@ public final class ModEventHandlers {
 
     @SubscribeEvent(priority = net.neoforged.bus.api.EventPriority.LOWEST)
     public static void queueSanction(LivingIncomingDamageEvent event) {
-        SanctionEffect.queueSanction(event);
+        if (isWeaponHit(event.getSource())) SanctionEffect.queueSanction(event);
     }
 
     @SubscribeEvent
     public static void afterDamage(LivingDamageEvent.Post event) {
         LivingEntity defender = event.getEntity();
         if (defender.level().isClientSide() || event.getNewDamage() <= 0) return;
-        if (!(event.getSource() instanceof FishballEffect.SharedDamage)) {
+        boolean primary = isWeaponHit(event.getSource());
+        if (primary || event.getSource() instanceof RepeatDamage) {
             boolean mourning = SolemnMourningEffect.record(event);
-            TitanEffect.record(event, mourning);
+            if (primary) TitanEffect.record(event, mourning);
         }
-        if (!(event.getSource() instanceof FishballEffect.SharedDamage) && !(event.getSource() instanceof RepeatDamage)
-                && event.getSource().getEntity() instanceof LivingEntity attacker) {
+        if (primary && event.getSource().getEntity() instanceof LivingEntity attacker) {
             FleetFootstepsEffect.record(attacker, event.getNewDamage());
             SuppressionEffect.applySuppression(attacker, defender, event.getSource());
             if (defender.isAlive()) FinalCountdownEffect.applyFinalCountdown(attacker, defender);

@@ -1,6 +1,6 @@
 package com.zhonz.moreenchantments.enchantment.effect;
 
-import com.zhonz.moreenchantments.util.WeepingFireHelper;
+import com.zhonz.moreenchantments.enchantment.ModEnchantments;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
@@ -12,9 +12,19 @@ public final class HangEffect {
 
     private static final String HANG_GRANTED_FLIGHT = "zhonz_hang_granted_flight";
 
+    public static boolean hasHangInInventory(LivingEntity entity) {
+        if (!(entity instanceof Player player)) return false;
+        var inventory = player.getInventory();
+        var enchantment = ModEnchantments.getHolder(ModEnchantments.HANG);
+        for (int i = 0; i < inventory.getContainerSize(); i++) {
+            if (inventory.getItem(i).getEnchantmentLevel(enchantment) > 0) return true;
+        }
+        return false;
+    }
+
     public static void tickHang(Player player, int tickCount) {
         var data = player.getPersistentData();
-        if (!WeepingFireHelper.hasHangInInventory(player)) {
+        if (!hasHangInInventory(player)) {
             if (!data.getBoolean(HANG_GRANTED_FLIGHT)) return;
             data.remove(HANG_GRANTED_FLIGHT);
             if (player.isCreative() || player.isSpectator()) return;
@@ -50,6 +60,6 @@ public final class HangEffect {
 
     public static boolean protects(LivingEntity defender, DamageSource source) {
         return !source.is(net.minecraft.world.damagesource.DamageTypes.GENERIC_KILL)
-                && WeepingFireHelper.hasHangInInventory(defender);
+                && hasHangInInventory(defender);
     }
 }

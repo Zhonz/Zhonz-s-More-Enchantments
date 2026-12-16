@@ -1,5 +1,6 @@
 package com.zhonz.moreenchantments.enchantment.effect;
 
+import com.zhonz.moreenchantments.common.damage.ModDamageTypes;
 import com.zhonz.moreenchantments.enchantment.ModEnchantments;
 import com.zhonz.moreenchantments.event.RepeatDamage;
 import com.zhonz.moreenchantments.util.WeepingFireHelper;
@@ -15,8 +16,7 @@ public final class SanctionEffect {
     private SanctionEffect() {}
 
     public static void queueSanction(LivingIncomingDamageEvent event) {
-        if (event.isCanceled() || event.getSource() instanceof FishballEffect.SharedDamage
-                || event.getSource() instanceof RepeatDamage || event.getAmount() <= 0
+        if (event.isCanceled() || event.getAmount() <= 0
                 || !(event.getEntity().level() instanceof ServerLevel level)
                 || !(event.getSource().getEntity() instanceof LivingEntity attacker)) return;
         int rank = ModEnchantments.getLevel(WeepingFireHelper.attackWeapon(event.getSource(), attacker), ModEnchantments.SANCTION);
@@ -41,6 +41,6 @@ public final class SanctionEffect {
     public static void flush(ServerLevel level) {
         var reserved = sanctions.remove(level);
         if (reserved == null) return;
-        for (var hit : reserved.values()) RepeatDamage.apply(level, hit);
+        for (var hit : reserved.values()) RepeatDamage.apply(level, ModDamageTypes.SANCTION, hit);
     }
 }

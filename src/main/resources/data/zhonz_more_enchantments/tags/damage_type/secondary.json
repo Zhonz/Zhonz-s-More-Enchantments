@@ -1,0 +1,19 @@
+{
+  "replace": false,
+  "values": [
+    "#zhonz_more_enchantments:fixed_damage",
+    "apothic_attributes:current_hp_damage",
+    "apothic_attributes:fire_damage",
+    "apothic_attributes:cold_damage",
+    "apothic_attributes:bleeding",
+    "apothic_attributes:detonation",
+    {
+      "id": "apotheosis:execute",
+      "required": false
+    },
+    {
+      "id": "apotheosis:psychic",
+      "required": false
+    }
+  ]
+}

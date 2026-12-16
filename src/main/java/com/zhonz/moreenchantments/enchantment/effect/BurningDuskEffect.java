@@ -1,9 +1,8 @@
 package com.zhonz.moreenchantments.enchantment.effect;
 
 import com.zhonz.moreenchantments.enchantment.ModEnchantments;
-import com.zhonz.moreenchantments.util.WeepingFireHelper;
+import com.zhonz.moreenchantments.common.damage.ModDamageTypes;
 import net.minecraft.nbt.CompoundTag;
-import net.minecraft.tags.DamageTypeTags;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.LivingEntity;
 
@@ -39,7 +38,7 @@ public final class BurningDuskEffect {
 
     public static double incoming(CompoundTag data, DamageSource source) {
         float pct = data.getFloat(DUSK_PCT);
-        return pct > 0 && (source.is(DamageTypeTags.IS_FIRE) || source.is(WeepingFireHelper.WEEPING_FIRE))
+        return pct > 0 && source.is(ModDamageTypes.IS_FIRE)
                 ? 1.0F + pct : 1;
     }
 }

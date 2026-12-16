@@ -1,0 +1,7 @@
+{
+  "replace": false,
+  "values": [
+    "zhonz_more_enchantments:true_damage",
+    "#zhonz_more_enchantments:fixed_damage"
+  ]
+}

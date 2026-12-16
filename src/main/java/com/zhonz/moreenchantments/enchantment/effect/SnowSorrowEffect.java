@@ -1,11 +1,11 @@
 package com.zhonz.moreenchantments.enchantment.effect;
 
+import com.zhonz.moreenchantments.common.damage.ModDamageTypes;
 import com.zhonz.moreenchantments.common.storage.EntityDataStorage;
 import com.zhonz.moreenchantments.enchantment.ModEnchantments;
 import com.zhonz.moreenchantments.util.WeepingFireHelper;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.tags.DamageTypeTags;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.level.block.Blocks;
@@ -34,10 +34,6 @@ public final class SnowSorrowEffect {
     public static double factor(CompoundTag data, long now, DamageSource source) {
         long until = data.getLong(UNTIL);
         if (until <= 0 || now >= until) return 1.0D;
-        boolean freezing = source.is(WeepingFireHelper.FROST) || source.is(DamageTypeTags.IS_FREEZING)
-                || (source.getEntity() instanceof LivingEntity attacker
-                    && ModEnchantments.getLevel(WeepingFireHelper.attackWeapon(source, attacker), ModEnchantments.SNOW_WOUND) > 0);
-        return freezing ? 1.5D : 1.0D;
+        return source.is(ModDamageTypes.IS_FROST) ? 1.5D : 1.0D;
     }
-
 }

@@ -1,0 +1,7 @@
+{
+  "message_id": "zhonz_more_enchantments.sanction",
+  "exhaustion": 0.0,
+  "scaling": "never",
+  "effects": "hurt",
+  "death_message_type": "default"
+}
